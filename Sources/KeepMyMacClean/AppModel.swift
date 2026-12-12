@@ -76,6 +76,7 @@ final class AppModel {
         Notifier.requestAuthorization()
         AppUpdater.shared.start()
         #if DEBUG
+        expanded = MenuBarWindow.expandedCategories(in: ScanEngine.scanners.map(\.categoryID))
         MenuBarWindow.openIfAsked()
         #endif
         refreshDisk()
@@ -91,7 +92,17 @@ final class AppModel {
         if !settings.hasDiscoveredProjects {
             await discoverProjects()
         }
+        #if DEBUG
+        await PopoverSnapshot.writeIfAsked("SnapshotAtLaunch", model: self)
+        Task { await rescan() }
+        // The scan's first results, then wait for the end.
+        try? await Task.sleep(for: .seconds(1))
+        while isScanning { try? await Task.sleep(for: .seconds(1)) }
+        await PopoverSnapshot.writeIfAsked("SnapshotAfterScan", model: self)
+        PopoverSnapshot.quitIfAsked()
+        #else
         await rescan()
+        #endif
     }
 
     // MARK: Disk space
