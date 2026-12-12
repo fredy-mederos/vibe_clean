@@ -1,5 +1,6 @@
 import AppKit
-import CleanerCore
+import CleanerApplication
+import CleanerDomain
 import Observation
 
 @MainActor
@@ -35,7 +36,7 @@ final class AppModel {
     var filter: Safety?
     var phase: CleanPhase = .idle
     private(set) var runningBlockers: [Blocker] = []
-    let suggestions = SmartSuggestions()
+    let suggestions: SmartSuggestions
     /// The weekly summary, computed from the history.
     private(set) var digestFacts: DigestFacts?
     private(set) var digestText: (headline: String, body: String)?
@@ -43,24 +44,24 @@ final class AppModel {
     var settings: AppSettings {
         didSet {
             guard settings != oldValue else { return }
-            try? store.save(settings)
+            try? dependencies.settings.save(settings)
         }
     }
 
-    private let store = SettingsStore()
-    private let historyStore = HistoryStore()
-    private let scanCache = ScanCacheStore()
-    private let home = FileManager.default.homeDirectoryForCurrentUser
+    private let dependencies: AppDependencies
+    private var home: URL { dependencies.home }
     private var lowSpaceAlertSent = false
 
     /// Scans again in the background this often, so category growth can be tracked.
     private let autoRescanInterval: TimeInterval = 6 * 3600
 
-    init() {
-        settings = store.load()
-        history = historyStore.load()
+    init(dependencies: AppDependencies) {
+        self.dependencies = dependencies
+        suggestions = SmartSuggestions(cacheFolder: dependencies.supportFolder)
+        settings = dependencies.settings.load()
+        history = dependencies.history.load()
         // The last scan shows right away; its items wait, unselectable, until this launch's scan measures them.
-        if let saved = scanCache.load() {
+        if let saved = dependencies.lastScan.load() {
             categories = saved.categories
             staleIDs = Set(saved.categories.flatMap(\.items).map(\.id))
             lastScan = saved.date
@@ -76,7 +77,7 @@ final class AppModel {
         Notifier.requestAuthorization()
         AppUpdater.shared.start()
         #if DEBUG
-        expanded = MenuBarWindow.expandedCategories(in: ScanEngine.scanners.map(\.categoryID))
+        expanded = MenuBarWindow.expandedCategories(in: dependencies.engine.categoryIDs)
         MenuBarWindow.openIfAsked()
         #endif
         refreshDisk()
@@ -122,11 +123,11 @@ final class AppModel {
         return .good
     }
 
-    var trend: SpaceTrend? { history.trend() }
-    var recentSamples: [SpaceSample] { history.recentSamples() }
+    var trend: SpaceTrend? { history.trend(now: Date()) }
+    var recentSamples: [SpaceSample] { history.recentSamples(now: Date()) }
 
     func refreshDisk() {
-        guard let latest = try? DiskSpace.read() else { return }
+        guard let latest = try? dependencies.disk.read() else { return }
         disk = latest
         if history.record(SpaceSample(date: Date(), available: latest.available, total: latest.total)) {
             saveHistory()
@@ -165,7 +166,7 @@ final class AppModel {
     }
 
     private func saveHistory() {
-        try? historyStore.save(history)
+        try? dependencies.history.save(history)
     }
 
     // MARK: Projects
@@ -179,16 +180,17 @@ final class AppModel {
     func discoverProjects() async {
         scanStatus = "Looking for your projects…"
         let home = self.home
+        let finder = dependencies.engine.projectFinder
         let found = await Task.detached(priority: .utility) {
-            ProjectDiscovery.discoverLocations(home: home)
+            finder.suggestedLocations(home: home)
         }.value
-        settings.projectLocations = ProjectDiscovery.collapse(settings.projectLocations + found.map(\.path))
+        settings.projectLocations = ProjectLocations.collapse(settings.projectLocations + found.map(\.path))
         settings.hasDiscoveredProjects = true
         scanStatus = nil
     }
 
     func addProjectLocation(_ url: URL) {
-        settings.projectLocations = ProjectDiscovery.collapse(settings.projectLocations + [url.standardizedFileURL.path])
+        settings.projectLocations = ProjectLocations.collapse(settings.projectLocations + [url.standardizedFileURL.path])
         Task { await rescan() }
     }
 
@@ -204,7 +206,7 @@ final class AppModel {
             home: home,
             projectLocations: projectLocations,
             largeFileMinimumSize: settings.largeFileThresholdBytes,
-            temporaryDirectory: TemporaryFolder.user,
+            temporaryDirectory: dependencies.temporaryDirectory,
             keepsSimulatorRuntimes: settings.keepSimulatorRuntimes
         )
     }
@@ -227,9 +229,9 @@ final class AppModel {
         // What was shown stays, marked stale, until this scan measures it again.
         let previous = categories
         var fresh: [CleanupCategory] = []
-        for await snapshot in ScanEngine.run(context: scanContext) {
+        for await snapshot in dependencies.engine.run(context: scanContext) {
             fresh = snapshot.categories
-            let merged = ScanMerge.merge(fresh: fresh, previous: previous)
+            let merged = ScanMerge.merge(fresh: fresh, previous: previous, order: dependencies.engine.categoryIDs)
             categories = merged.categories
             staleIDs = merged.stale
             pendingMeasurements = snapshot.pending
@@ -252,7 +254,7 @@ final class AppModel {
 
     private func saveScan() {
         guard let lastScan else { return }
-        try? scanCache.save(SavedScan(date: lastScan, categories: categories))
+        try? dependencies.lastScan.save(SavedScan(date: lastScan, categories: categories))
     }
 
     // MARK: Weekly summary
@@ -260,7 +262,7 @@ final class AppModel {
     /// Recomputes the summary from the history. The text is written by the app, not a model: in testing the
     /// on-device model's version was accurate but left out the most useful details (what grew, the pace).
     func refreshDigest() {
-        guard !categories.isEmpty, let facts = Digest.facts(history: history, categories: categories) else {
+        guard !categories.isEmpty, let facts = Digest.facts(history: history, categories: categories, now: Date()) else {
             digestFacts = nil
             digestText = nil
             return
@@ -289,7 +291,7 @@ final class AppModel {
     /// Growth of a category over about a week, when it's big enough to mention.
     func growth(ofCategory id: String) -> CategoryGrowth? {
         guard let category = categories.first(where: { $0.id == id }),
-              let growth = history.growth(of: id, currentSize: category.totalSize),
+              let growth = history.growth(of: id, currentSize: category.totalSize, now: Date()),
               growth.bytes >= 500_000_000
         else { return nil }
         return growth
@@ -317,14 +319,18 @@ final class AppModel {
         !item.isKept && !staleIDs.contains(item.id)
     }
 
+    /// "~/Projects/app", "$TMPDIR/x": a path as the app shows it.
+    func displayPath(_ url: URL) -> String {
+        PathFormat.abbreviated(url, home: home, temporaryPaths: dependencies.temporaryPaths)
+    }
+
     // MARK: Order
 
     /// How a category's list is ordered: as chosen, otherwise longest unused first for projects and worktrees and
     /// biggest first for the rest.
     func order(of category: CleanupCategory) -> ItemOrder {
         if let chosen = settings.itemOrders[category.id] { return chosen }
-        let byUse = ScanEngine.scanners.first { $0.categoryID == category.id }?.sortsByLastUsed ?? false
-        return byUse ? .leastRecent : .largest
+        return dependencies.engine.sortsByLastUsed(category.id) ? .leastRecent : .largest
     }
 
     func setOrder(_ order: ItemOrder, of category: CleanupCategory) {
@@ -402,7 +408,7 @@ final class AppModel {
 
     func requestClean() {
         guard !selection.isEmpty else { return }
-        runningBlockers = BlockerCheck.running(selectedItems.flatMap(\.blockers))
+        runningBlockers = dependencies.blockers.running(selectedItems.flatMap(\.blockers))
         phase = .confirming
     }
 
@@ -413,7 +419,7 @@ final class AppModel {
     func clean() async {
         let items = selectedItems
         guard !items.isEmpty else { return }
-        let cleaner = Cleaner(home: home, temporaryDirectory: TemporaryFolder.user)
+        let cleaner = dependencies.cleaner
         var errors: [String] = []
         var cleanedIDs = Set<String>()
         var freed: Int64 = 0
@@ -473,9 +479,8 @@ final class AppModel {
         guard !commandItems.isEmpty else { return stillThere }
 
         let categoryIDs = Set(commandItems.compactMap { item in categories.first { $0.items.contains { $0.id == item.id } }?.id })
-        let scanners = ScanEngine.scanners.filter { categoryIDs.contains($0.categoryID) }
         var fresh: [CleanupItem] = []
-        for await snapshot in ScanEngine.run(scanners, context: scanContext) {
+        for await snapshot in dependencies.engine.run(context: scanContext, only: categoryIDs) {
             fresh = snapshot.categories.flatMap(\.items)
         }
         for item in commandItems {

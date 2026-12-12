@@ -1,4 +1,5 @@
-import CleanerCore
+import CleanerApplication
+import CleanerDomain
 import Foundation
 import Observation
 #if canImport(FoundationModels)
@@ -21,9 +22,11 @@ final class SmartSuggestions {
     private var pending: [CleanupItem] = []
     private var inFlight = Set<String>()
     private var isWorking = false
-    private let cache = SuggestionCache()
+    private let cache: SuggestionCache
 
-    init() {
+    /// - Parameter cacheFolder: where `suggestions.json` keeps them between launches.
+    init(cacheFolder: URL) {
+        cache = SuggestionCache(fileURL: cacheFolder.appendingPathComponent("suggestions.json"))
         texts = cache.load()
     }
 
@@ -184,7 +187,7 @@ enum ProjectBlurbWriter {
 
 /// Suggestions survive relaunches so the model runs once per file.
 private struct SuggestionCache {
-    let fileURL = SettingsStore.defaultURL.deletingLastPathComponent().appendingPathComponent("suggestions.json")
+    let fileURL: URL
     static let maxEntries = 500
 
     func load() -> [String: String] {

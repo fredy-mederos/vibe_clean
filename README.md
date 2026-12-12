@@ -261,14 +261,26 @@ To stop Remotion bundles piling up, delete the folder `bundle()` returns once th
 
 ## Layout
 
-- `Sources/CleanerCore`: scanning, sizing, project discovery, cleaning. No UI.
-  - `Scanners/`: one scanner per category. Scanners list items quickly and return probes; `ScanEngine`
-    measures probes in parallel and streams results.
+The package is split in layers, and dependencies only point inward:
+
+- `Sources/CleanerDomain`: what an item is, how safe it is to clean and what that costs, the order of the lists,
+  the free-space history and its trend, the weekly summary, the settings. Foundation only: no disk, clock or
+  randomness, so the times it works with are given to it.
+- `Sources/CleanerApplication`: `ScanEngine`, which runs the scanners it's given (each lists items quickly and
+  returns probes; the engine measures probes in parallel and streams results), and the ports the outer layers
+  fill: `CleanupScanner`, `ValueStore`, `ItemCleaning`, `ProjectFinding`, `DiskSpaceReading`, `BlockerChecking`.
+- `Sources/CleanerInfrastructure`: the adapters. `Scanners/` has one scanner per category (`Scanners.all`), plus
+  git worktrees, project discovery, sizing with APFS clones, the cleaner and the stores in Application Support.
 - `Sources/KeepMyMacClean`: SwiftUI `MenuBarExtra` app (the code keeps the app's first name), with its version info
-  and update checks (`UpdateCheck.swift` is the same file in Vibe GitTree and Vibe Notepad).
-- `Sources/kmmc`: read-only CLI.
-- `Tests/CleanerCoreTests`: Swift Testing suite.
+  and update checks (`UpdateCheck.swift` is the same file in Vibe GitTree and Vibe Notepad). It works with the
+  ports in `AppDependencies`; only `Composition/LiveDependencies.swift` names the adapters.
+- `Sources/kmmc`: read-only CLI, its own composition root.
+- `Tests/CleanerTests`: Swift Testing suite.
 - `Tests/KeepMyMacCleanTests`: the update check's version comparison and GitHub parsing.
+
+`make test` holds the layers with `fl-check` (`Tools/known/layers.json`): what each layer may import, no clock,
+randomness or disk in the domain and application, the code's shape against a baseline that only shrinks
+(`Tools/known/shape.json`), and that these notes name things that exist.
 
 ## Roadmap
 

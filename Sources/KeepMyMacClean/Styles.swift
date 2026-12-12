@@ -1,5 +1,6 @@
 import AppKit
-import CleanerCore
+import CleanerApplication
+import CleanerDomain
 import SwiftUI
 
 /// Text colors with separate light and dark shades, each at least 5:1 contrast on the popover's background,

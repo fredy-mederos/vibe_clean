@@ -1,25 +1,55 @@
 {
-  "//": "The layers fl-check holds (fredylabs-toolset, docs/project-config.check.md). Written 2026-12-13 from Package.swift: CleanerCore is one module that holds the rules and the adapters to the disk, git and the system together.",
+  "//": "The layers fl-check holds (fredylabs-toolset, docs/project-config.check.md). Domain and application are pure: no disk, clock or chance; only the composition roots (the app's Composition/ and kmmc) name the adapters.",
   "language": "swift",
   "roots": [
     "Sources"
   ],
-  "grown": {
-    "Sources/KeepMyMacClean/PopoverView.swift": 1349
-  },
   "layers": [
     {
-      "name": "Core",
+      "name": "Domain",
       "folders": [
-        "Sources/CleanerCore"
+        "Sources/CleanerDomain"
+      ],
+      "imports": [
+        "Foundation"
+      ],
+      "bans": [
+        "clock",
+        "chance",
+        "stores"
+      ],
+      "what": "what an item is, how safe it is to clean, the order of the lists, the history and the weekly summary"
+    },
+    {
+      "name": "Application",
+      "folders": [
+        "Sources/CleanerApplication"
+      ],
+      "imports": [
+        "Foundation",
+        "CleanerDomain"
+      ],
+      "bans": [
+        "clock",
+        "chance",
+        "stores"
+      ],
+      "what": "the scan engine and the ports: scanners, stores, the cleaner, the disk and the running apps"
+    },
+    {
+      "name": "Infrastructure",
+      "folders": [
+        "Sources/CleanerInfrastructure"
       ],
       "imports": [
         "Foundation",
         "AppKit",
         "CoreServices",
-        "NaturalLanguage"
+        "NaturalLanguage",
+        "CleanerDomain",
+        "CleanerApplication"
       ],
-      "what": "what is found, how big it is, how safe to clean, and the cleaning itself: no screens"
+      "what": "the adapters: scanners of the disk, git and the system's tools, the cleaner, the stores"
     },
     {
       "name": "App",
@@ -27,18 +57,26 @@
         "Sources/KeepMyMacClean"
       ],
       "imports": null,
-      "what": "the menu bar app: its screens, settings, updates and the composition root"
+      "denyImports": {
+        "CleanerInfrastructure": "only the composition root (Composition/) names the adapters"
+      },
+      "what": "the menu bar app: its screens, settings and updates, given the ports in AppDependencies"
+    },
+    {
+      "name": "Composition root",
+      "folders": [
+        "Sources/KeepMyMacClean/Composition"
+      ],
+      "imports": null,
+      "what": "the one place in the app that picks the adapters"
     },
     {
       "name": "CLI",
       "folders": [
         "Sources/kmmc"
       ],
-      "imports": [
-        "Foundation",
-        "CleanerCore"
-      ],
-      "what": "kmmc: what the app would find, read-only, in the terminal"
+      "imports": null,
+      "what": "kmmc: what the app would find, read-only, in the terminal; its own composition root"
     }
   ],
   "shape": {

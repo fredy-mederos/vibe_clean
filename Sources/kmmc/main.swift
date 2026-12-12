@@ -1,4 +1,6 @@
-import CleanerCore
+import CleanerApplication
+import CleanerDomain
+import CleanerInfrastructure
 import Foundation
 
 // Read-only companion CLI: shows what Vibe Clean would find. It never deletes anything.
@@ -8,7 +10,7 @@ let arguments = Array(CommandLine.arguments.dropFirst())
 let command = arguments.first ?? "scan"
 
 func printDisk() {
-    guard let disk = try? DiskSpace.read() else { return print("Couldn't read disk space") }
+    guard let disk = try? VolumeSpace().read() else { return print("Couldn't read disk space") }
     print("Free: \(ByteFormat.short(disk.available)) of \(ByteFormat.short(disk.total)) (\(Int(disk.usedFraction * 100))% used)")
 }
 
@@ -47,7 +49,7 @@ case "scan":
     var firstSeen: [String: TimeInterval] = [:]
     var lastSnapshot: ScanSnapshot?
     var reportedTenSeconds = false
-    for await snapshot in ScanEngine.run(context: context) {
+    for await snapshot in Scanners.engine.run(context: context) {
         let elapsed = Date().timeIntervalSince(start)
         for category in snapshot.categories where firstSeen[category.id] == nil {
             firstSeen[category.id] = elapsed
@@ -96,7 +98,7 @@ case "history":
     if let first = history.samples.first, let last = history.samples.last {
         print("From \(first.date.formatted()) (\(ByteFormat.short(first.available)) free) to \(last.date.formatted()) (\(ByteFormat.short(last.available)) free)")
     }
-    if let trend = history.trend() {
+    if let trend = history.trend(now: Date()) {
         let days = trend.daysUntilFull.map { String(format: ", full in ~%.0f days", $0) } ?? ""
         print("Trend: \(ByteFormat.short(Int64(trend.bytesPerDay))) per day\(days)")
     } else {
@@ -107,7 +109,7 @@ case "projects":
     // What the app knows about each project before any model is involved.
     for project in ProjectDiscovery.projects(inLocations: locations()) {
         let profile = ProjectProfiler.profile(of: project)
-        print("\(profile.name)  [\(profile.stack ?? "unknown stack")]  \(profile.activity() ?? "no git history")")
+        print("\(profile.name)  [\(profile.stack ?? "unknown stack")]  \(profile.activity(now: Date()) ?? "no git history")")
         print("   \(profile.wantsModelSummary ? "[model] " : "")\(profile.plainBlurb ?? "—")")
         if arguments.contains("--prompts") { print("<<<\n\(profile.prompt)\n>>>") }
     }
@@ -196,7 +198,7 @@ case "digest":
             home: home, projectLocations: locations(), largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
             temporaryDirectory: TemporaryFolder.user
         )
-        for await snapshot in ScanEngine.run(context: context) { categories = snapshot.categories }
+        for await snapshot in Scanners.engine.run(context: context) { categories = snapshot.categories }
     }
     let now = arguments.contains("--sample") ? history.samples.last?.date ?? Date() : Date()
     guard let facts = Digest.facts(history: history, categories: categories, now: now) else {

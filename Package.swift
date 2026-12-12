@@ -9,13 +9,20 @@ let package = Package(
         .executable(name: "kmmc", targets: ["kmmc"]),
     ],
     targets: [
-        // All scanning, sizing and cleaning logic. No UI, fully testable.
-        .target(name: "CleanerCore"),
-        // The menu bar app.
-        .executableTarget(name: "KeepMyMacClean", dependencies: ["CleanerCore"]),
+        // What an item is, how safe it is to clean, and the rules over the history: Foundation only, no disk or clock.
+        .target(name: "CleanerDomain"),
+        // The scan engine and the ports the outer layers fill: scanners, stores, the cleaner.
+        .target(name: "CleanerApplication", dependencies: ["CleanerDomain"]),
+        // The adapters: scanners of the disk, git and the system's tools, the cleaner and the stores.
+        .target(name: "CleanerInfrastructure", dependencies: ["CleanerDomain", "CleanerApplication"]),
+        // The menu bar app. Only its composition root (Composition/) names the adapters.
+        .executableTarget(
+            name: "KeepMyMacClean",
+            dependencies: ["CleanerDomain", "CleanerApplication", "CleanerInfrastructure"]
+        ),
         // Read-only CLI to inspect what the app would find (handy while developing).
-        .executableTarget(name: "kmmc", dependencies: ["CleanerCore"]),
-        .testTarget(name: "CleanerCoreTests", dependencies: ["CleanerCore"]),
+        .executableTarget(name: "kmmc", dependencies: ["CleanerDomain", "CleanerApplication", "CleanerInfrastructure"]),
+        .testTarget(name: "CleanerTests", dependencies: ["CleanerDomain", "CleanerApplication", "CleanerInfrastructure"]),
         // The app's own logic that doesn't touch the disk, like checking GitHub for updates.
         .testTarget(name: "KeepMyMacCleanTests", dependencies: ["KeepMyMacClean"]),
     ]

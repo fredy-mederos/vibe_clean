@@ -1,4 +1,5 @@
-import CleanerCore
+import CleanerApplication
+import CleanerDomain
 import SwiftUI
 
 struct SettingsView: View {
@@ -17,7 +18,7 @@ struct SettingsView: View {
                 ForEach(model.settings.projectLocations, id: \.self) { path in
                     HStack {
                         Image(systemName: "folder").foregroundStyle(Palette.secondaryText)
-                        Text(PathFormat.abbreviated(URL(fileURLWithPath: path)))
+                        Text(model.displayPath(URL(fileURLWithPath: path)))
                         Spacer()
                         Button {
                             model.removeProjectLocation(path)

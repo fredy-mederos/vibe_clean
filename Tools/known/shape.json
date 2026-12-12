@@ -16,7 +16,7 @@
   },
   "singletons reached": {},
   "systems in screens": {
-    "Sources/KeepMyMacClean/AppModel.swift": 3,
+    "Sources/KeepMyMacClean/AppModel.swift": 2,
     "Sources/KeepMyMacClean/AppUpdater.swift": 1,
     "Sources/KeepMyMacClean/SmartSuggestions.swift": 1,
     "Sources/KeepMyMacClean/UpdateCheck.swift": 1
