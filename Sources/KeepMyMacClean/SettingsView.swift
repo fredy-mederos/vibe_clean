@@ -62,6 +62,11 @@ struct SettingsView: View {
                 .onChange(of: model.settings.largeFileThresholdMB) {
                     Task { await model.rescan() }
                 }
+                Toggle("Never offer simulator runtimes", isOn: $model.settings.keepSimulatorRuntimes)
+                    .help("Runtimes are listed for their size but can't be selected. Turn off to delete old ones here.")
+                    .onChange(of: model.settings.keepSimulatorRuntimes) {
+                        Task { await model.rescan() }
+                    }
             }
 
             Section {
@@ -84,8 +89,6 @@ struct SettingsView: View {
             Section("Alerts") {
                 Toggle("Notify me when free space is low", isOn: $model.settings.notifyOnLowSpace)
                 Toggle("Weekly summary of what changed", isOn: $model.settings.weeklySummary)
-                Toggle("Keep simulator runtimes", isOn: $model.settings.keepSimulatorRuntimes)
-                    .help("Runtimes are listed for their size but never offered for cleaning. Turn off to delete old ones here.")
                 Stepper("Alert below \(model.settings.lowSpaceThresholdGB) GB", value: $model.settings.lowSpaceThresholdGB, in: 5...200, step: 5)
             }
 

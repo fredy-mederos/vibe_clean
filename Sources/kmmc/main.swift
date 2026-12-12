@@ -66,10 +66,14 @@ case "scan":
         for item in category.items {
             if !item.isKept { totals[item.safety, default: 0] += item.size }
             let size = ByteFormat.standard(item.size).padding(toLength: 10, withPad: " ", startingAt: 0)
-            let badge = item.isKept ? "[kept] " : switch item.safety {
-            case .safe: ""
-            case .review: "[review] "
-            case .personal: "[to trash] "
+            let badge = if item.isKept {
+                "[kept] "
+            } else {
+                switch item.safety {
+                case .safe: ""
+                case .review: "[review] "
+                case .personal: "[to trash] "
+                }
             }
             let used = item.lastUsed.map { " · \(item.dateKind.label) \($0.formatted(.relative(presentation: .named)))" } ?? ""
             let whole = item.footprint.map { " (of \(ByteFormat.standard($0)))" } ?? ""
