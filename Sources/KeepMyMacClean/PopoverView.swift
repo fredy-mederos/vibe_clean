@@ -127,6 +127,9 @@ private struct HeaderView: View {
             } else {
                 parts.append(model.pendingMeasurements > 0 ? "measuring \(model.pendingMeasurements) more…" : "scanning…")
             }
+            if !model.staleIDs.isEmpty, let lastScan = model.lastScan {
+                parts.append("dimmed rows are from \(lastScan.formatted(.relative(presentation: .named)))")
+            }
         } else if let lastScan = model.lastScan {
             parts.append("scanned \(lastScan.formatted(.relative(presentation: .named)))")
         }

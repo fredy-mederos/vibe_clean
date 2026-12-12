@@ -49,6 +49,7 @@ final class AppModel {
 
     private let store = SettingsStore()
     private let historyStore = HistoryStore()
+    private let scanCache = ScanCacheStore()
     private let home = FileManager.default.homeDirectoryForCurrentUser
     private var lowSpaceAlertSent = false
 
@@ -58,6 +59,12 @@ final class AppModel {
     init() {
         settings = store.load()
         history = historyStore.load()
+        // The last scan shows right away; its items wait, unselectable, until this launch's scan measures them.
+        if let saved = scanCache.load() {
+            categories = saved.categories
+            staleIDs = Set(saved.categories.flatMap(\.items).map(\.id))
+            lastScan = saved.date
+        }
         Task { await start() }
     }
 
@@ -205,13 +212,22 @@ final class AppModel {
             pendingMeasurements = 0
             scanStatus = nil
         }
+        // What was shown stays, marked stale, until this scan measures it again.
+        let previous = categories
+        var fresh: [CleanupCategory] = []
         for await snapshot in ScanEngine.run(context: scanContext) {
-            categories = snapshot.categories
+            fresh = snapshot.categories
+            let merged = ScanMerge.merge(fresh: fresh, previous: previous)
+            categories = merged.categories
+            staleIDs = merged.stale
             pendingMeasurements = snapshot.pending
         }
+        categories = fresh
+        staleIDs = []
 
         selection.formIntersection(Set(allItems.map(\.id)))
         lastScan = Date()
+        saveScan()
         history.record(scan: ScanRecord(date: Date(), categories: categories))
         saveHistory()
         refreshDisk()
@@ -220,6 +236,11 @@ final class AppModel {
             rescanRequested = false
             await rescan()
         }
+    }
+
+    private func saveScan() {
+        guard let lastScan else { return }
+        try? scanCache.save(SavedScan(date: lastScan, categories: categories))
     }
 
     // MARK: Weekly summary
@@ -412,6 +433,7 @@ final class AppModel {
         }
         categories.removeAll { $0.items.isEmpty }
         selection.subtract(cleanedIDs)
+        saveScan()
         refreshDisk()
         phase = .finished(freed: freed, trashed: trashed, cleaned: cleanedIDs.count, errors: errors)
 
