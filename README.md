@@ -8,7 +8,7 @@
 
 A small menu bar app that shows how much disk space is left, how fast it's shrinking, and lets
 you pick developer junk to clean: Xcode DerivedData, Gradle caches, project `build/` and
-`node_modules/` folders, merged git worktrees, old simulator runtimes, old IDE versions, package manager
+`node_modules/` folders, git worktrees, throwaway simulators and emulators, old IDE versions, package manager
 caches, Docker data, plus your own large files and forgotten downloads.
 
 Cleaning is always manual: nothing is deleted until you select it and confirm.
@@ -83,8 +83,9 @@ access to Documents, Desktop and Downloads.
 
 | Kind | Meaning | Examples |
 |---|---|---|
-| Safe | The owning tool recreates it. Cost: a slower next build or a re-download. | DerivedData, project build folders, merged git worktrees, Gradle build cache, npm/pnpm caches, unavailable simulators, Remotion bundles and other temp-folder leftovers, browser caches, the current IDE's indexes |
-| Review | Probably not needed, but worth a look. | iOS DeviceSupport, simulator runtimes, apps and data on a simulator, old Android Studio versions, Gradle dependencies, CocoaPods specs repo, older SDK platforms, unused Docker images and volumes, Codex and Claude Code conversations older than 30 days |
+| Safe | The owning tool recreates it. Cost: a slower next build or a re-download. | DerivedData, project build folders, merged git worktrees, Gradle build cache, npm/pnpm caches, unavailable simulators, throwaway simulators and emulators, Remotion bundles and other temp-folder leftovers, browser caches, the current IDE's indexes |
+| Review | Probably not needed, but worth a look. | iOS DeviceSupport, apps and data on a simulator, your own emulators, unmerged worktrees whose commits stay on a branch, folders left in a worktrees folder, old Android Studio versions, Gradle dependencies, CocoaPods specs repo, older SDK platforms, unused Docker images and volumes, Codex and Claude Code conversations older than 30 days |
+| Kept | Shown for the space it takes, never offered. | Simulator runtimes, worktrees with work only they have |
 | My files | Your own files. Only ever moved to the Trash, with a suggestion for each. | Installers, archives already extracted, APK/IPA builds, videos, folders of smaller videos that add up (screen recordings), VM disks, ML models, old downloads |
 
 Caches are deleted permanently (moving gigabytes of caches to the Trash frees nothing); your own files
@@ -100,12 +101,21 @@ rows show the cost inline, colored by level:
 | Cost level | Meaning | Examples |
 |---|---|---|
 | Rebuild | Recreated locally, next build is slower | DerivedData, Gradle build cache |
-| Re-download | Fetched again from the network | Simulator runtimes ("~8.8 GB from Apple"), Gradle dependencies, SDK platforms |
+| Re-download | Fetched again from the network | Gradle dependencies, SDK platforms, simulator runtimes ("~8.8 GB from Apple") when offered |
 | Lose an option | No data lost, but a possibility is gone | Toolbox rollback backups, old IDE settings |
 | Data loss | Can't be recovered (red, and called out when confirming) | Emulators, Docker volumes and stopped containers, Xcode archives (dSYMs) |
 
 Facts come from your projects where cheap: which Gradle version each project's wrapper uses, which API levels
 they compile against, which Podfiles still use the git CocoaPods specs, how many simulators use a runtime.
+
+Simulator runtimes are kept: they're listed with their size and how many simulators use them, but never offered,
+because every project's simulators need them and downloading one takes a while. Settings → Cleaning → "Never offer
+simulator runtimes" is on by default; turned off, they're offered as Review again.
+
+Throwaway simulators and emulators, the ones named like "<App> tmp …" (Android AVDs: `App_tmp_phone`) that tools
+create for one task, are offered whole (`xcrun simctl delete`, the AVD folder) and Safe once they're shut down
+and weren't used in the last 2 days; before that they're Review. Other simulators only offer erasing their apps and
+data, and other emulators are Review with their data.
 
 Where a tool has its own cleanup command, the app uses it (`xcrun simctl delete unavailable`,
 `xcrun simctl runtime delete`, `xcrun simctl erase`). Every path passes `PathGuard` before deletion: it must be
@@ -136,7 +146,7 @@ Claude Code, Codex, Cursor and Conductor make a git worktree per task: a full ch
 wherever they are (`.claude/worktrees/` inside the repository, sibling folders) and the ones those apps keep in
 their own folders (`~/.codex/worktrees`, `~/.cursor/worktrees`, `~/conductor/workspaces`, `~/.t3/worktrees`).
 
-A worktree is offered whole only when removing it loses nothing:
+A worktree counts as merged, and is offered whole, when removing it loses nothing:
 
 1. **Everything committed in it is in the main branch** (origin's default branch, or `main`, `master`,
    `develop` or `trunk`, local or on origin). `git branch --merged` only sees merges and fast-forwards, so
@@ -167,17 +177,43 @@ A merged worktree is only Safe when nothing else is lost with it either. It's Re
   `git status` from an editor or git app rewrites it, and a Mac you just moved to would otherwise show every
   worktree as used today.
 
-Worktrees are listed by last use, longest ago first, and each row says when ("used 3 months ago"; hover for
-the date). With worktrees of more than one repository, they're grouped by repository: each group's row shows
-how many there are, their size and when any of them was last used, its checkbox selects them all, and tapping
-it folds them away. The repository whose worktrees were all used longest ago comes first. Project build folders
-are listed by last use too.
+Every worktree is listed, with what it takes on disk, and what's offered depends on what removing it would lose:
 
-`kmmc worktrees [text]` shows all of this per worktree, for the worktrees whose path contains `text`.
+- **Merged**, as above: the whole worktree.
+- **Not merged, but its commits stay on a branch and nothing is uncommitted**: the whole worktree too, as Review,
+  once it wasn't used in the last 2 days and nothing has it open. The row says where the commits stay
+  ("2 commits not in main · kept on feature"); a detached worktree counts when a branch or tag contains its commit.
+  Git-ignored files only it has make it Data loss, as above.
+- **Otherwise** (uncommitted changes, commits on no branch, in use): its gitignored build folders, with the same
+  checks as a project, and the row shows both sizes ("690 MB of 895 MB") and what keeps the worktree
+  ("2 uncommitted changes, 1 commit not in main"). With no build folders it's listed as kept, so you still see
+  the space it takes. Project build folders skips linked worktrees, so nothing is listed twice.
 
-Other worktrees stay. Their gitignored build folders are offered instead, with the same checks as a project,
-and the row says what keeps the worktree ("2 uncommitted changes, 1 commit not in main"). Project build
-folders skips linked worktrees, so nothing is listed twice.
+Repositories are found by their `.git` folder too, so worktrees of a repository with no project files at the top
+(notes, docs, labs) are listed. A folder in a repository's `.claude/worktrees/` that git doesn't list as a worktree
+(a separate clone, or a worktree whose registration is gone) is offered for the Trash, as Review, since git can't
+tell whether its work is saved elsewhere.
+
+With worktrees of more than one repository, they're grouped by repository: each group's row shows how many there
+are, what they take, what can be freed and when any of them was last used, its checkbox selects them all, and
+tapping it folds them away.
+
+`kmmc worktrees [text]` shows all of this per worktree, for the worktrees whose path contains `text`, and the
+leftover folders.
+
+## Lists
+
+Each row shows its size on the right, and when it was last used as a colored tag ("3 days", "2 wk", "5 mo"): green
+while it may still be in use, orange after a month; hover it for the date. Each category's list can be sorted by
+Oldest, Newest or Largest, remembered per category; projects and worktrees start with the oldest, the rest with the
+largest. Kept rows have a lock instead of a checkbox and don't count in any total.
+
+DerivedData rows say which project they belong to, and which worktree when they come from one. Folders Xcode left
+with only logs and test results are one row per project. Project rows inside a repository carry its name
+("game/web").
+
+The last scan is saved in `~/Library/Application Support/KeepMyMacClean/last-scan.json`, so the list shows as
+soon as the app opens. Its rows are dimmed and can't be selected until the new scan measures them again.
 
 ## Smarter suggestions (optional)
 
