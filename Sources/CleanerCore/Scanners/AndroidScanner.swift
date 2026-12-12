@@ -152,14 +152,36 @@ public struct AndroidScanner: CleanupScanner {
 
         let avdRoot = context.path(".android/avd")
         for avd in FileInfo.subdirectories(of: avdRoot) where avd.pathExtension == "avd" {
-            let name = avd.deletingPathExtension().lastPathComponent
-            let config = avd.appendingPathComponent("config.ini")
-            let displayName = Self.iniValue("avd.ini.displayname", in: config) ?? name.replacingOccurrences(of: "_", with: " ")
-            probes.append(.one { CleanupItem.folders(
+            probes.append(.one { Self.emulatorItem(avd, avdRoot: avdRoot) })
+        }
+        return probes
+    }
+
+    /// A throwaway emulator used this recently may still belong to a running task, so it's Review.
+    static let throwawayInUseWithin: TimeInterval = 2 * 86_400
+
+    /// An emulator: its disk images, snapshots and the `.ini` that points to it. A throwaway one ("<App> tmp …",
+    /// made by a script or agent for one task) is Safe once it's stopped and a couple of days old; your own are Review.
+    static func emulatorItem(_ avd: URL, avdRoot: URL, now: Date = Date()) -> CleanupItem? {
+        let name = avd.deletingPathExtension().lastPathComponent
+        let config = avd.appendingPathComponent("config.ini")
+        let displayName = iniValue("avd.ini.displayname", in: config) ?? name.replacingOccurrences(of: "_", with: " ")
+        let image = iniValue("image.sysdir.1", in: config)
+        let isThrowaway = ThrowawayName.matches(name) || ThrowawayName.matches(displayName)
+        // The emulator holds these locks while it runs.
+        let isRunning = FileInfo.childNames(of: avd).contains { $0.hasSuffix(".lock") }
+        // Its folder's own date misses writes to the disk images inside, so the newest of both.
+        let lastUsed = ([avd] + FileInfo.childNames(of: avd).map { avd.appendingPathComponent($0) })
+            .compactMap(FileInfo.modificationDate).max()
+        let recent = lastUsed.map { now.timeIntervalSince($0) < throwawayInUseWithin } ?? false
+        let urls = [avd, avdRoot.appendingPathComponent("\(name).ini")]
+
+        guard isThrowaway else {
+            return CleanupItem.folders(
                 id: "android.avd:\(name)",
                 title: "Emulator: \(displayName)",
-                detail: Self.iniValue("image.sysdir.1", in: config),
-                urls: [avd, avdRoot.appendingPathComponent("\(name).ini")],
+                detail: [isRunning ? "Running" : nil, image].compactMap { $0 }.joined(separator: " · "),
+                urls: urls,
                 safety: .review,
                 reason: "The \(displayName) emulator with the apps, data and snapshots inside it.",
                 cost: "Its installed apps, data and snapshots are gone for good",
@@ -167,10 +189,26 @@ public struct AndroidScanner: CleanupScanner {
                 afterCleaning: "You can create a fresh emulator in Android Studio → Device Manager.",
                 revealURL: avd,
                 blockers: [.androidEmulator],
-                lastUsed: FileInfo.modificationDate(avd)
-            ) })
+                lastUsed: lastUsed
+            )
         }
-        return probes
+        let inUse = isRunning || recent
+        return CleanupItem.folders(
+            id: "android.avd:\(name)",
+            title: displayName,
+            detail: ([isRunning ? "Running" : nil, "Throwaway emulator"].compactMap { $0 } + [image].compactMap { $0 })
+                .joined(separator: " · "),
+            urls: urls,
+            safety: inUse ? .review : .safe,
+            reason: "A throwaway emulator, named \"… tmp …\" by the script or agent that made it for one task."
+                + (isRunning ? " It's running now." : recent ? " It was used in the last two days, so that task may still need it." : ""),
+            cost: inUse ? "If a task still uses it, it loses its emulator" : "Nothing: it was made for one task",
+            costLevel: inUse ? .loseOption : nil,
+            afterCleaning: "Its disk images and snapshots are deleted. The system image it booted from stays.",
+            revealURL: avd,
+            blockers: [.androidEmulator],
+            lastUsed: lastUsed
+        )
     }
 
     /// One review item with every version except the newest. Folder names like "35.0.1" or "android-36".

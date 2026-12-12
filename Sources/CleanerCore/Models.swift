@@ -218,6 +218,14 @@ public struct CleanupCategory: Identifiable, Sendable, Codable {
     }
 }
 
+/// "<App> tmp …": a simulator or emulator a script or agent made for one task and deletes when it's done.
+/// Emulator names use underscores ("Acme_tmp_phone").
+public enum ThrowawayName {
+    public static func matches(_ name: String) -> Bool {
+        name.replacingOccurrences(of: "_", with: " ").firstMatch(of: /^\S.* tmp( |$)/) != nil
+    }
+}
+
 /// How a list is ordered, chosen for each category.
 public enum ItemOrder: String, Sendable, Codable, CaseIterable {
     /// Longest unused first: what you haven't touched in a while is at the top.

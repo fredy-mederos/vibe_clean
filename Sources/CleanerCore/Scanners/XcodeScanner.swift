@@ -393,7 +393,7 @@ struct SimulatorDevice: Sendable {
 
     /// "<App> tmp …": a simulator a script or agent made for one task, and deletes when it's done.
     static func isThrowaway(name: String) -> Bool {
-        name.firstMatch(of: /^\S.* tmp( |$)/) != nil
+        ThrowawayName.matches(name)
     }
 
     /// "com.apple.CoreSimulator.SimRuntime.iOS-27-2" → "iOS 27.2".
