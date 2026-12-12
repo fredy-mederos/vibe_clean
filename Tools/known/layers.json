@@ -1,0 +1,49 @@
+{
+  "//": "The layers fl-check holds (fredylabs-toolset, docs/project-config.check.md). Written 2026-12-13 from Package.swift: CleanerCore is one module that holds the rules and the adapters to the disk, git and the system together.",
+  "language": "swift",
+  "roots": [
+    "Sources"
+  ],
+  "grown": {
+    "Sources/KeepMyMacClean/PopoverView.swift": 1349
+  },
+  "layers": [
+    {
+      "name": "Core",
+      "folders": [
+        "Sources/CleanerCore"
+      ],
+      "imports": [
+        "Foundation",
+        "AppKit",
+        "CoreServices",
+        "NaturalLanguage"
+      ],
+      "what": "what is found, how big it is, how safe to clean, and the cleaning itself: no screens"
+    },
+    {
+      "name": "App",
+      "folders": [
+        "Sources/KeepMyMacClean"
+      ],
+      "imports": null,
+      "what": "the menu bar app: its screens, settings, updates and the composition root"
+    },
+    {
+      "name": "CLI",
+      "folders": [
+        "Sources/kmmc"
+      ],
+      "imports": [
+        "Foundation",
+        "CleanerCore"
+      ],
+      "what": "kmmc: what the app would find, read-only, in the terminal"
+    }
+  ],
+  "shape": {
+    "screenLayers": [
+      "App"
+    ]
+  }
+}

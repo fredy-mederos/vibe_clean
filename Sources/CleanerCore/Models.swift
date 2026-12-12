@@ -291,11 +291,13 @@ extension CleanupCategory {
     /// Its items by repository, longest unused repository first (or as `order` asks). Nil unless every item is a
     /// worktree.
     public func worktreeGroups(order: ItemOrder = .leastRecent) -> [WorktreeGroup]? {
-        guard !items.isEmpty, items.allSatisfy({ $0.worktree != nil }) else { return nil }
-        let byRepository = Dictionary(grouping: items) { $0.worktree!.gitDir.standardizedFileURL.path }
-        let nameCounts = Dictionary(byRepository.values.map { ($0[0].worktree!.repositoryName, 1) }, uniquingKeysWith: +)
-        let groups = byRepository.map { gitDir, items in
-            let info = items[0].worktree!
+        let worktrees = items.compactMap { item in item.worktree.map { (item: item, info: $0) } }
+        guard !items.isEmpty, worktrees.count == items.count else { return nil }
+        let byRepository = Dictionary(grouping: worktrees) { $0.info.gitDir.standardizedFileURL.path }
+        let nameCounts = Dictionary(byRepository.values.map { ($0[0].info.repositoryName, 1) }, uniquingKeysWith: +)
+        let groups = byRepository.map { gitDir, pairs in
+            let info = pairs[0].info
+            let items = pairs.map(\.item)
             var name = info.repositoryName
             if nameCounts[name, default: 0] > 1 {
                 // `…/parent/app/.git` → "app (parent)".

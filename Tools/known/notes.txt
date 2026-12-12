@@ -1,0 +1,25 @@
+# What the notes rightly name that isn't in the repo (fl-check notes). One a line.
+
+# Folders and files the app looks for in your projects, not in this repo.
+build/
+node_modules/
+pubspec.yaml
+package.json
+Pods/
+vendor/bundle/
+packages/
+_build/
+deps/
+dist/
+ios/build/DerivedData
+info.plist
+Build/
+data/
+uploads/
+captures/
+local.properties
+public/
+
+# What a release build makes (scripts/create_dmg.sh), and an example name of a throwaway Android emulator.
+dist/VibeClean.dmg
+App_tmp_phone

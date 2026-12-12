@@ -37,6 +37,7 @@ the app starts and once a day). Settings → Updates shows the same, with Downlo
 ./scripts/build-app.sh --install   # builds "dist/Vibe Clean.app", copies it to ~/Applications, launches it
 swift run KeepMyMacClean           # quick dev run (no notifications or login item outside a .app)
 swift test                         # unit tests (use a fake home folder, never touch real files)
+make test                          # the architecture checks (fl-check, when it's installed), then the tests
 swift run kmmc scan                # read-only: print what the app would find
 swift run kmmc discover            # read-only: show where your projects were found
 swift run kmmc history             # read-only: free-space samples and the current trend

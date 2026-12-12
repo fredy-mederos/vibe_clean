@@ -1,0 +1,6 @@
+{
+  "name": "Vibe Clean",
+  "check": {
+    "mac": { "root": ".", "package": "." }
+  }
+}

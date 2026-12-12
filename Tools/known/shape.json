@@ -1,0 +1,29 @@
+{
+  "type lines": {},
+  "type stored": {},
+  "type members": {},
+  "function lines": {
+    "AndroidScanner.gradle(_:projects:)": 120,
+    "SettingsView.body": 110
+  },
+  "function paths": {},
+  "enum told apart": {
+    "Safety": 13
+  },
+  "protocol requirements": {},
+  "singletons made": {
+    "Sources/KeepMyMacClean/AppUpdater.swift": 1
+  },
+  "singletons reached": {},
+  "systems in screens": {
+    "Sources/KeepMyMacClean/AppModel.swift": 3,
+    "Sources/KeepMyMacClean/AppUpdater.swift": 1,
+    "Sources/KeepMyMacClean/SmartSuggestions.swift": 1,
+    "Sources/KeepMyMacClean/UpdateCheck.swift": 1
+  },
+  "traps": {
+    "Sources/KeepMyMacClean/AppUpdater.swift": 1,
+    "Sources/KeepMyMacClean/UpdateCheck.swift": 2
+  },
+  "reads that throw": {}
+}
