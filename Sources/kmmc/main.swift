@@ -148,10 +148,11 @@ case "worktrees":
             }
             let state = info.isMerged ? "merged into \(info.base ?? "?") (\(info.merge.map { "\($0)" } ?? ""))" : "kept: \(info.keptSummary)"
             let openBy = openFiles?.processes(using: entry.path) ?? []
-            let offer = scanner.item(for: info, openBy: openBy).map { item in
-                let what = item.action.removesWorktree ? "remove worktree" : "build folders"
-                return "\(what) \(ByteFormat.standard(item.size))\(item.safety == .review ? " [review]" : "")"
-            } ?? "nothing to clean"
+            let offered = scanner.item(for: info, openBy: openBy)
+            let offer = offered.isKept
+                ? "nothing to clean, takes \(ByteFormat.standard(offered.size))"
+                : "\(offered.action.removesWorktree ? "remove worktree" : "build folders") \(ByteFormat.standard(offered.size))"
+                    + (offered.footprint.map { " of \(ByteFormat.standard($0))" } ?? "") + (offered.safety == .review ? " [review]" : "")
             let used = info.lastActivity.map { "used \($0.formatted(.relative(presentation: .named)))  " } ?? ""
             print("   \(info.name)  \(used)\(state)  → \(offer)")
             print("      \(PathFormat.abbreviated(entry.path))  (checked in \(String(format: "%.1f", item.seconds))s)")

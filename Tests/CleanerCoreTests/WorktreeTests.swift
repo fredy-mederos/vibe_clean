@@ -259,7 +259,8 @@ import Testing
         try change(line: 8, to: "line 8 bare", in: bare)
         try FileManager.default.removeItem(at: bare.appendingPathComponent("node_modules"))
 
-        let items = items(in: home)
+        // All just made, so in use: their build folders are offered, never the worktrees themselves.
+        let items = items(in: home, inUseWithin: 3600)
         let kept = try #require(items["wip"])
         #expect(kept.id == "worktree-build:\(wip.path)")
         #expect(kept.safety == .safe)
@@ -269,10 +270,142 @@ import Testing
         #expect(kept.detail == "Build folders only · 1 commit not in main")
         #expect(kept.reason?.hasSuffix("The worktree itself stays because 1 commit isn't in main.") == true)
 
+        // What the whole worktree takes is shown next to what its build folders free.
+        #expect(try #require(kept.footprint) > kept.size)
+        #expect(kept.diskSize == kept.footprint)
+
         #expect(items["dirty"]?.reason?.hasSuffix("because it has 1 uncommitted change (notes.txt).") == true)
-        #expect(items["detached"]?.detail == "Build folders only · 2 commits not in main")
-        // Nothing to clean in a kept worktree without build folders.
-        #expect(items["bare"] == nil)
+        #expect(items["detached"]?.detail == "Build folders only · 2 commits not in main, on no branch")
+        // A kept worktree without build folders is still listed, so you see what it takes.
+        let bareItem = try #require(items["bare"])
+        #expect(bareItem.isKept)
+        #expect(bareItem.id == "worktree-kept:\(bare.path)")
+        #expect(bareItem.detail == "Kept · 1 commit not in main")
+        #expect(bareItem.size > 0)
+        #expect(bareItem.lastUsed != nil)
+    }
+
+    // MARK: Not merged
+
+    @Test func unmergedWorktreeNotUsedLatelyCanGoAndItsCommitsStayOnItsBranch() throws {
+        let home = try TestHome()
+        let repo = try repo(in: home)
+        let old = try worktree("old", of: repo)
+        try change(line: 5, to: "line 5 old", in: old)
+        try change(line: 6, to: "line 6 old", in: old)
+
+        let item = try #require(items(in: home)["old"])
+        #expect(item.id == "worktree:\(old.path)")
+        #expect(item.safety == .review)
+        #expect(item.costLevel == .loseOption)
+        #expect(item.detail == "2 commits not in main · kept on old")
+        #expect(item.cost == "The folder goes; its 2 commits stay on old")
+        #expect(item.reason?.hasPrefix("Claude Code worktree of app, on old. 2 commits aren't in main, but they stay on old, and nothing is uncommitted.") == true)
+        #expect(item.footprint == nil)
+        #expect(item.worktree?.commitsKeptOn == "old")
+
+        let outcome = Cleaner(home: home.url).clean(item)
+        #expect(outcome.succeeded, "\(outcome.error ?? "")")
+        #expect(!FileManager.default.fileExists(atPath: old.path))
+        #expect(try git(repo, ["log", "--format=%s", "old", "-1"]) == "Change line 6")
+    }
+
+    @Test func unmergedWorktreeWithIgnoredFilesOfItsOwnLosesThem() throws {
+        let home = try TestHome()
+        let repo = try repo(in: home)
+        try home.file("dev/app/.git/info/exclude", contents: "*.local\n")
+        let notes = try worktree("notes", of: repo)
+        try change(line: 5, to: "line 5 notes", in: notes)
+        try home.file("dev/app/.claude/worktrees/notes/plan.local", contents: "ideas")
+
+        let item = try #require(items(in: home)["notes"])
+        #expect(item.action.removesWorktree)
+        #expect(item.costLevel == .dataLoss)
+        #expect(item.detail == "1 commit not in main · kept on notes · 1 file only it has")
+    }
+
+    @Test func detachedWorktreeGoesOnlyWhenABranchHasItsCommits() throws {
+        let home = try TestHome()
+        let repo = try repo(in: home)
+        let feature = try worktree("feature", of: repo)
+        try change(line: 9, to: "line 9 feature", in: feature)
+        let featureHead = try git(feature, ["rev-parse", "HEAD"])
+        let onBranch = home.path("dev/app/.claude/worktrees/on-branch")
+        try git(repo, ["worktree", "add", "-q", "--detach", onBranch.path, featureHead])
+        let lone = try worktree("lone", of: repo, detached: true)
+        try change(line: 10, to: "line 10 lone", in: lone)
+        try FileManager.default.removeItem(at: lone.appendingPathComponent("node_modules"))
+
+        let items = items(in: home)
+        let reachable = try #require(items["on-branch"])
+        #expect(reachable.action.removesWorktree)
+        #expect(reachable.worktree?.commitsKeptOn == "feature")
+        #expect(reachable.detail == "1 commit not in main · kept on feature")
+
+        // Its commit exists only in this worktree: removing it would lose it.
+        let kept = try #require(items["lone"])
+        #expect(kept.isKept)
+        #expect(kept.detail == "Kept · 1 commit not in main, on no branch")
+        #expect(kept.reason?.contains("1 commit isn't in main or on any branch") == true)
+    }
+
+    @Test func worktreesOfRepositoriesWithoutProjectFilesAreFound() throws {
+        let home = try TestHome()
+        let repo = try home.folder("dev/notes")
+        try home.file("dev/notes/README.md", contents: "notes\n")
+        try home.file("dev/notes/src.txt", contents: (1...20).map { "line \($0)\n" }.joined())
+        try git(repo, ["init", "-q", "-b", "main"])
+        try git(repo, ["add", "."])
+        try git(repo, ["commit", "-q", "-m", "init"])
+        let draft = try worktree("draft", of: repo)
+
+        #expect(ProjectDiscovery.repositories(inLocations: [home.path("dev")]).map(\.lastPathComponent) == ["notes"])
+        #expect(items(in: home)["draft"]?.worktree?.path.path == draft.path)
+    }
+
+    @Test func leftoverFoldersInAToolsWorktreesFolderGoToTheTrash() throws {
+        let home = try TestHome()
+        let repo = try repo(in: home)
+        try worktree("real", of: repo)
+        // A copy that git doesn't know, and one whose link points to a worktree git forgot.
+        let stray = try home.folder("dev/app/.claude/worktrees/stray")
+        try home.file("dev/app/.claude/worktrees/stray/notes.txt", bytes: 2_000_000)
+        let broken = try home.folder("dev/app/.claude/worktrees/broken")
+        try home.file("dev/app/.claude/worktrees/broken/.git", contents: "gitdir: \(repo.path)/.git/worktrees/broken\n")
+        try home.file("dev/app/.claude/worktrees/broken/src.txt", bytes: 1_000)
+
+        let items = items(in: home)
+        let item = try #require(items["stray"])
+        #expect(item.id == "worktree-leftover:\(stray.path)")
+        guard case .moveToTrash(let urls) = item.action else { Issue.record("expected the Trash"); return }
+        #expect(urls.map(\.path) == [stray.path])
+        #expect(item.safety == .review)
+        #expect(item.detail == "Not a git worktree anymore")
+        #expect(item.worktree?.isLeftover == true)
+        #expect(item.worktree?.repositoryName == "app")
+        #expect(item.size >= 2_000_000)
+        guard case .moveToTrash(let brokenURLs)? = items["broken"]?.action else { Issue.record("expected the Trash"); return }
+        #expect(brokenURLs.map(\.path) == [broken.path])
+        #expect(items["real"]?.worktree?.isLeftover == false)
+    }
+
+    @Test func listsCanBeOrderedByUseOrSize() throws {
+        let items = [
+            item("recent", repository: "app", usedDaysAgo: 1, size: 9_000_000_000),
+            item("old", repository: "app", usedDaysAgo: 200, size: 2_000_000),
+            item("middle", repository: "game", usedDaysAgo: 30, size: 3_000_000),
+            item("undated", repository: "game", usedDaysAgo: nil, size: 8_000_000_000),
+        ]
+        #expect(items.sorted(by: ItemOrder.mostRecent.areInOrder).map(\.title) == ["recent", "middle", "old", "undated"])
+        #expect(items.sorted(by: ItemOrder.largest.areInOrder).map(\.title) == ["recent", "undated", "middle", "old"])
+        #expect(items.sorted(by: ItemOrder.leastRecent.areInOrder).map(\.title) == ["old", "middle", "recent", "undated"])
+
+        let category = ScanEngine.category(for: WorktreesScanner(), items: items)
+        #expect(try #require(category.worktreeGroups(order: .mostRecent)).map(\.repositoryName) == ["app", "game"])
+        #expect(try #require(category.worktreeGroups(order: .largest)).map(\.repositoryName) == ["app", "game"])
+        #expect(try #require(category.worktreeGroups(order: .largest))[1].items.map(\.title) == ["undated", "middle"])
+        // game's newest worktree was used 30 days ago, app's yesterday.
+        #expect(try #require(category.worktreeGroups(order: .leastRecent)).map(\.repositoryName) == ["game", "app"])
     }
 
     @Test func lockedWorktreeIsKept() throws {
@@ -292,9 +425,12 @@ import Testing
                                 repositoryName: "app", head: "0c2d7606e742", base: "origin/main")
         info.uncommitted = ["a.txt", "b/c.txt", "d.txt"]
         info.unmergedCommits = 3
-        #expect(info.keptSummary == "3 uncommitted changes, 3 commits not in origin/main")
-        #expect(info.keptBecause == "it has 3 uncommitted changes (a.txt, b/c.txt and 1 more) and 3 commits aren't in origin/main")
+        #expect(info.keptSummary == "3 uncommitted changes, 3 commits not in origin/main, on no branch")
+        #expect(info.keptBecause == "it has 3 uncommitted changes (a.txt, b/c.txt and 1 more) and 3 commits aren't in origin/main or on any branch")
         #expect(info.summary == "Worktree of app, detached at 0c2d760")
+        // On a branch, its commits have a name.
+        info.branch = "wip"
+        #expect(info.keptSummary == "3 uncommitted changes, 3 commits not in origin/main")
     }
 
     // MARK: Cleaning

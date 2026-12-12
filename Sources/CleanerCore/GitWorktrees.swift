@@ -56,6 +56,11 @@ public struct WorktreeInfo: Sendable, Hashable, Codable {
     /// HEAD's commits. Nil when they'd be left without a name.
     public var commitsKeptOn: String? { branch ?? containingRef }
 
+    /// The repository's main checkout, when the shared git folder is a `.git` folder in it.
+    public var mainCheckout: URL? {
+        gitDir.lastPathComponent == ".git" ? gitDir.deletingLastPathComponent() : nil
+    }
+
     /// Not merged, but removing it loses no commit and nothing uncommitted: they stay on `commitsKeptOn`.
     public var canBeRemovedKeepingCommits: Bool {
         !isMerged && !isLeftover && uncommitted.isEmpty && commitsKeptOn != nil && !isLocked && !hasSubmodules
@@ -99,10 +104,15 @@ public struct WorktreeInfo: Sendable, Hashable, Codable {
         }
         if merge == nil {
             if let base {
+                let onNoBranch = branch == nil && containingRef == nil
                 switch unmergedCommits {
                 case 0: parts.append(("changes not in \(base)", "its changes aren't in \(base)"))
                 case 1: parts.append(("1 commit not in \(base)", "1 commit isn't in \(base)"))
                 default: parts.append(("\(unmergedCommits) commits not in \(base)", "\(unmergedCommits) commits aren't in \(base)"))
+                }
+                if onNoBranch, unmergedCommits > 0 {
+                    parts[parts.count - 1].0 += ", on no branch"
+                    parts[parts.count - 1].1 += " or on any branch"
                 }
             } else {
                 parts.append(("no main branch", "the repository has no main branch to compare it with"))
@@ -152,6 +162,12 @@ public enum GitWorktrees {
     /// The linked worktrees of the repositories that `folders` belong to, and of the repositories behind the
     /// worktrees apps keep in their own folders (so a repository outside your project folders still counts).
     public static func find(in folders: [URL], home: URL) -> [Entry] {
+        repositories(of: folders, home: home).flatMap(linkedWorktrees(of:))
+    }
+
+    /// The shared git folders of the repositories `folders` belong to, and of those behind the worktrees apps keep
+    /// in their own folders, each once.
+    public static func repositories(of folders: [URL], home: URL) -> [URL] {
         var seen = Set<String>()
         var gitDirs: [URL] = []
         for folder in folders + toolWorktreeFolders(home: home) {
@@ -161,7 +177,32 @@ public enum GitWorktrees {
             else { continue }
             gitDirs.append(gitDir)
         }
-        return gitDirs.flatMap(linkedWorktrees(of:))
+        return gitDirs
+    }
+
+    /// Folders inside a repository where an app keeps the worktrees it makes for it.
+    static let inRepositoryToolFolders = [".claude/worktrees"]
+
+    /// A folder in a repository's `.claude/worktrees` that git doesn't list as one of its worktrees: a copy, a
+    /// clone, or a worktree whose registration was removed. Git can't say whether its work is saved elsewhere.
+    public struct Leftover: Sendable, Hashable {
+        public var path: URL
+        public var gitDir: URL
+    }
+
+    /// The leftover folders in the worktree folders of these repositories (`repositories(of:home:)`).
+    public static func leftovers(of gitDirs: [URL]) -> [Leftover] {
+        gitDirs.flatMap { gitDir -> [Leftover] in
+            guard gitDir.lastPathComponent == ".git" else { return [] }
+            let checkout = gitDir.deletingLastPathComponent()
+            let registered = Set(linkedWorktrees(of: gitDir).flatMap { [$0.path.standardizedFileURL.path, FileInfo.realPath($0.path)] }
+                .compactMap { $0 })
+            return inRepositoryToolFolders.flatMap { folder in
+                FileInfo.subdirectories(of: checkout.appendingPathComponent(folder))
+                    .filter { !registered.contains($0.standardizedFileURL.path) && !registered.contains(FileInfo.realPath($0) ?? "") }
+                    .map { Leftover(path: $0.standardizedFileURL, gitDir: gitDir) }
+            }
+        }
     }
 
     /// Whether `folder` is inside a linked worktree rather than a repository's main checkout.
@@ -230,7 +271,7 @@ public enum GitWorktrees {
         }
     }
 
-    static func repositoryName(of gitDir: URL) -> String {
+    public static func repositoryName(of gitDir: URL) -> String {
         gitDir.lastPathComponent == ".git"
             ? gitDir.deletingLastPathComponent().lastPathComponent
             : gitDir.deletingPathExtension().lastPathComponent
@@ -288,9 +329,13 @@ public enum GitWorktrees {
         if info.merge == nil, let base = bases.first {
             info.unmergedCommits = Int(output(entry.path, ["rev-list", "--count", "--no-merges", "\(base)..\(head)"]) ?? "") ?? 0
         }
+        if info.merge == nil, info.branch == nil {
+            info.containingRef = output(entry.path, [
+                "for-each-ref", "--contains", head, "--count=1", "--format=%(refname:short)", "refs/heads", "refs/remotes", "refs/tags",
+            ])
+        }
         if info.isMerged {
-            let mainCheckout = entry.gitDir.lastPathComponent == ".git" ? entry.gitDir.deletingLastPathComponent() : nil
-            info.ownIgnoredFiles = ownIgnoredFiles(in: entry.path, mainCheckout: mainCheckout)
+            info.ownIgnoredFiles = ownIgnoredFiles(in: entry.path, mainCheckout: info.mainCheckout)
         }
         return info
     }

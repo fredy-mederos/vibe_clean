@@ -101,6 +101,29 @@ public enum ProjectDiscovery {
         return locations(for: projects, home: home)
     }
 
+    /// Git repositories inside the locations, also those with no project file at the top (notes, docs, labs).
+    /// Stops at each repository: nested ones are its submodules or worktrees.
+    public static func repositories(inLocations locations: [URL], maxDepth: Int = 5) -> [URL] {
+        var repositories: [URL] = []
+        var queue = locations.filter(FileInfo.isDirectory).map { (url: $0.standardizedFileURL, depth: 0) }
+        var index = 0
+        while index < queue.count {
+            let (dir, depth) = queue[index]
+            index += 1
+            if FileInfo.isDirectory(dir.appendingPathComponent(".git")) {
+                repositories.append(dir)
+                continue
+            }
+            guard depth < maxDepth else { continue }
+            for child in FileInfo.subdirectories(of: dir) {
+                let name = child.lastPathComponent
+                if name.hasPrefix(".") || skippedFolders.contains(name) || markerExtensions.contains(child.pathExtension) { continue }
+                queue.append((child, depth + 1))
+            }
+        }
+        return repositories
+    }
+
     /// Regular scans: projects inside the remembered locations.
     public static func projects(inLocations locations: [URL]) -> [URL] {
         findProjects(in: locations.filter(FileInfo.isDirectory), maxDepth: 5)
