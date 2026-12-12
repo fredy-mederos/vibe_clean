@@ -213,6 +213,15 @@ public enum GitWorktrees {
         return FileInfo.exists(gitDir.appendingPathComponent("commondir"))
     }
 
+    /// The linked worktree that holds `folder`, and its repository's name. Nil in a main checkout or outside git.
+    public static func linkedWorktree(containing folder: URL, home: URL) -> (root: URL, repositoryName: String)? {
+        guard let dotGit = dotGit(containing: folder, home: home), !FileInfo.isDirectory(dotGit),
+              let gitDir = gitDirOfFile(dotGit), FileInfo.exists(gitDir.appendingPathComponent("commondir")),
+              let common = commonGitDir(of: dotGit)
+        else { return nil }
+        return (dotGit.deletingLastPathComponent(), repositoryName(of: common))
+    }
+
     /// Worktrees that apps keep in their own folders, a few levels down (`~/.codex/worktrees/<id>/<repository>`).
     static func toolWorktreeFolders(home: URL) -> [URL] {
         var found: [URL] = []

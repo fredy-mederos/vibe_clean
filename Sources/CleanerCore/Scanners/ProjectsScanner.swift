@@ -32,7 +32,7 @@ public struct ProjectsScanner: CleanupScanner {
                 let location = PathFormat.abbreviated(project, home: context.home)
                 return CleanupItem(
                     id: "project:\(project.path)",
-                    title: project.lastPathComponent,
+                    title: Self.title(of: project, home: context.home),
                     detail: "\(folders.count): \(folders.kinds)",
                     size: DirectorySize.reclaimableSize(of: folders.urls),
                     safety: folders.checkedWithGit ? .safe : .review,
@@ -51,6 +51,16 @@ public struct ProjectsScanner: CleanupScanner {
                 )
             }
         }
+    }
+
+    /// "game/web" for a project inside a repository ("app" and "ios" say little alone); the folder name for a project
+    /// at a repository's top or outside git.
+    static func title(of project: URL, home: URL) -> String {
+        let folder = project.standardizedFileURL
+        guard let dotGit = GitWorktrees.dotGit(containing: folder, home: home) else { return folder.lastPathComponent }
+        let root = dotGit.deletingLastPathComponent().standardizedFileURL
+        guard folder.path.hasPrefix(root.path + "/") else { return folder.lastPathComponent }
+        return root.lastPathComponent + "/" + String(folder.path.dropFirst(root.path.count + 1))
     }
 
     /// The build folders in a project that pass both checks, and what cleaning them costs.

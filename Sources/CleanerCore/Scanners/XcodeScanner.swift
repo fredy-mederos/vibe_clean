@@ -52,20 +52,30 @@ public struct XcodeScanner: CleanupScanner {
         let root = context.path("Library/Developer/Xcode/DerivedData")
         var probes: [ItemProbe] = []
         var shared: [URL] = []
+        var onlyLogs: [String: [URL]] = [:]
         for dir in FileInfo.subdirectories(of: root) {
             if Self.sharedDerivedDataFolders.contains(dir.lastPathComponent) {
                 shared.append(dir)
                 continue
             }
             let info = FileInfo.plist(at: dir.appendingPathComponent("info.plist"))
+            // Test runs with their own -derivedDataPath leave folders here with only logs and results.
+            if info == nil, !FileInfo.exists(dir.appendingPathComponent("Build")) {
+                onlyLogs[Self.projectName(fromDerivedDataFolder: dir.lastPathComponent), default: []].append(dir)
+                continue
+            }
             let workspace = (info?["WorkspacePath"] as? String).map { URL(fileURLWithPath: $0) }
             let title = workspace?.deletingPathExtension().lastPathComponent ?? Self.projectName(fromDerivedDataFolder: dir.lastPathComponent)
             let detail: String
             let projectIsGone = workspace.map { !FileInfo.exists($0) } ?? false
             if let workspace {
-                detail = projectIsGone
-                    ? "Project no longer exists"
-                    : PathFormat.abbreviated(workspace.deletingLastPathComponent(), home: context.home)
+                if projectIsGone {
+                    detail = "Project no longer exists"
+                } else if let worktree = GitWorktrees.linkedWorktree(containing: workspace, home: context.home) {
+                    detail = "Worktree \(worktree.root.lastPathComponent) of \(worktree.repositoryName)"
+                } else {
+                    detail = PathFormat.abbreviated(workspace.deletingLastPathComponent(), home: context.home)
+                }
             } else {
                 detail = "Build data"
             }
@@ -84,6 +94,22 @@ public struct XcodeScanner: CleanupScanner {
                 afterCleaning: "Xcode rebuilds and re-indexes the project the next time you build it.",
                 blockers: [.xcode],
                 lastUsed: lastUsed
+            ) })
+        }
+        for (name, folders) in onlyLogs {
+            probes.append(.one { CleanupItem.folders(
+                id: "xcode.derived-logs:\(name)",
+                title: "\(name) logs and test results",
+                detail: folders.count == 1 ? "1 folder without build data" : "\(folders.count) folders without build data",
+                urls: folders.sorted { $0.path < $1.path },
+                safety: .safe,
+                reason: "Folders Xcode made for \(name) that only hold logs and results of past builds and test runs.",
+                cost: "Nothing: only logs and results of past runs",
+                costLevel: nil,
+                afterCleaning: "Xcode writes new ones on the next build or test run.",
+                revealURL: root,
+                blockers: [.xcode],
+                lastUsed: folders.compactMap(FileInfo.modificationDate).max()
             ) })
         }
         probes.append(.one { [shared] in CleanupItem.folders(
