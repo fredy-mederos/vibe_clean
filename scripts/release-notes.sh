@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints the notes for a GitHub release: the icon, how to install, and the commits since the previous release.
+# Prints the notes for a GitHub release: the icon, how to install, and the commits since the previous release that
+# change the app.
 # Usage: scripts/release-notes.sh v0.5.0   (before that tag exists, the commits up to HEAD)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,7 +25,8 @@ NOTES
 if [[ -n "$previous" ]]; then
   echo "## What's changed"
   echo
-  git log --no-merges --format='- %s' "$previous..$ref" | grep -v -E '^- Bump version to ' || true
+  # Commits tagged [tools], [docs] or [tests] change nothing in the app.
+  git log --no-merges --format='- %s' "$previous..$ref" | grep -v -E '^- Bump version to |\[(tools|docs|tests)\]$' || true
   echo
   echo "**Full changelog**: https://github.com/$repo/compare/$previous...$tag"
 else
