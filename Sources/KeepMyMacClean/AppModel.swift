@@ -24,6 +24,8 @@ final class AppModel {
     private(set) var pendingMeasurements = 0
     private(set) var scanStatus: String?
     private(set) var lastScan: Date?
+    /// Items shown from the previous scan that this scan hasn't measured again yet. They can't be selected.
+    private(set) var staleIDs: Set<String> = []
     private(set) var history: SpaceHistory
     var selection: Set<String> = []
     var expanded: Set<String> = []
@@ -263,17 +265,41 @@ final class AppModel {
     // MARK: Selection
 
     var allItems: [CleanupItem] { categories.flatMap(\.items) }
-    var selectedItems: [CleanupItem] { allItems.filter { selection.contains($0.id) } }
+    /// Selected items that can be cleaned now: never kept ones, nor ones from an earlier scan still being measured.
+    var selectedItems: [CleanupItem] { allItems.filter { selection.contains($0.id) && canSelect($0) } }
     var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
 
-    /// Categories as shown, after applying the filter.
+    /// Categories as shown, after applying the filter. Kept items show only without a filter.
     var visibleCategories: [CleanupCategory] {
         guard let filter else { return categories }
         return categories.compactMap { category in
             var filtered = category
-            filtered.items = category.items.filter { $0.safety == filter }
+            filtered.items = category.items.filter { !$0.isKept && $0.safety == filter }
             return filtered.items.isEmpty ? nil : filtered
         }
+    }
+
+    /// Kept items are only shown, and items from the last scan wait until they're measured again.
+    func canSelect(_ item: CleanupItem) -> Bool {
+        !item.isKept && !staleIDs.contains(item.id)
+    }
+
+    // MARK: Order
+
+    /// How a category's list is ordered: as chosen, otherwise longest unused first for projects and worktrees and
+    /// biggest first for the rest.
+    func order(of category: CleanupCategory) -> ItemOrder {
+        if let chosen = settings.itemOrders[category.id] { return chosen }
+        let byUse = ScanEngine.scanners.first { $0.categoryID == category.id }?.sortsByLastUsed ?? false
+        return byUse ? .leastRecent : .largest
+    }
+
+    func setOrder(_ order: ItemOrder, of category: CleanupCategory) {
+        settings.itemOrders[category.id] = order
+    }
+
+    func orderedItems(of category: CleanupCategory) -> [CleanupItem] {
+        category.items.sorted(by: order(of: category).areInOrder)
     }
 
     func total(_ safety: Safety) -> Int64 {
@@ -285,6 +311,7 @@ final class AppModel {
     }
 
     func toggle(_ item: CleanupItem) {
+        guard canSelect(item) else { return }
         if selection.contains(item.id) { selection.remove(item.id) } else { selection.insert(item.id) }
     }
 
@@ -298,14 +325,15 @@ final class AppModel {
 
     /// Whether none, some or all of `items` are selected, as for a category or a repository's worktrees.
     func selectionState(of items: [CleanupItem]) -> CheckState {
+        let items = items.filter(canSelect)
         let selected = items.filter { selection.contains($0.id) }.count
         if selected == 0 { return .off }
         return selected == items.count ? .on : .mixed
     }
 
-    /// Selects all of `items`, or clears them when they're all selected already.
+    /// Selects all of `items` that can be, or clears them when they're all selected already.
     func toggle(_ items: [CleanupItem]) {
-        let ids = items.map(\.id)
+        let ids = items.filter(canSelect).map(\.id)
         if selectionState(of: items) == .on {
             selection.subtract(ids)
         } else {
@@ -322,11 +350,11 @@ final class AppModel {
     }
 
     func selectInactive(in category: CleanupCategory) {
-        selection.formUnion(inactiveItems(in: category).map(\.id))
+        selection.formUnion(inactiveItems(in: category).filter(canSelect).map(\.id))
     }
 
     func selectAllSafe() {
-        selection.formUnion(allItems.filter { $0.safety == .safe }.map(\.id))
+        selection.formUnion(allItems.filter { $0.safety == .safe && canSelect($0) }.map(\.id))
     }
 
     func toggleExpanded(_ category: CleanupCategory) {

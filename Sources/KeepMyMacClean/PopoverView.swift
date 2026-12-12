@@ -25,7 +25,7 @@ struct PopoverView: View {
             content
             FooterBar()
         }
-        .frame(width: 400)
+        .frame(width: 440)
         .background(Palette.popoverBackground)
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -350,6 +350,11 @@ private struct CategoryCard: View {
                         .font(.system(size: 13, weight: .semibold))
                     HStack(spacing: 6) {
                         Text(category.items.count == 1 ? "1 item" : "\(category.items.count) items")
+                        if category.keptSize > 0 {
+                            Label("\(ByteFormat.short(category.keptSize)) kept", systemImage: "lock.fill")
+                                .labelStyle(CompactLabelStyle())
+                                .help("Shown for their size, never cleaned")
+                        }
                         if let growth = model.growth(ofCategory: category.id) {
                             Label("+\(ByteFormat.short(growth.bytes)) since \(growth.since.formatted(.dateTime.weekday(.abbreviated)))", systemImage: "arrow.up.right")
                                 .labelStyle(.titleAndIcon)
@@ -380,15 +385,18 @@ private struct CategoryCard: View {
                 Divider()
                     .padding(.leading, 46)
                     .padding(.trailing, 10)
+                if category.items.count > 1 {
+                    OrderBar(category: category)
+                }
                 InactiveRow(category: category)
                 VStack(spacing: 0) {
                     // Worktrees of more than one repository are listed by repository, to clean one project's at once.
-                    if let groups = category.worktreeGroups, groups.count > 1 {
+                    if let groups = category.worktreeGroups(order: model.order(of: category)), groups.count > 1 {
                         ForEach(groups) { group in
                             WorktreeGroupView(group: group)
                         }
                     } else {
-                        ForEach(category.items) { item in
+                        ForEach(model.orderedItems(of: category)) { item in
                             ItemRow(item: item)
                         }
                     }
@@ -398,6 +406,100 @@ private struct CategoryCard: View {
         }
         .card(fill: isHovering && !isExpanded ? Palette.cardHover : Palette.card)
         .onHover { isHovering = $0 }
+    }
+}
+
+/// Oldest · Newest · Largest: how the category's list is ordered, remembered for each category.
+private struct OrderBar: View {
+    @Environment(AppModel.self) private var model
+    let category: CleanupCategory
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text("Sort")
+                .font(.caption)
+                .foregroundStyle(Palette.secondaryText)
+            Picker("Sort", selection: Binding(
+                get: { model.order(of: category) },
+                set: { order in withAnimation(.snappy(duration: 0.2)) { model.setOrder(order, of: category) } }
+            )) {
+                ForEach(ItemOrder.allCases, id: \.self) { order in
+                    Text(order.label).tag(order)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            Spacer()
+        }
+        .padding(.leading, 40)
+        .padding(.trailing, 8)
+        .padding(.top, 6)
+    }
+}
+
+/// When something was last used, short and colored by age: green while it may still be in use (two days),
+/// orange once it's a month old.
+struct AgeBadge: View {
+    let date: Date?
+    var kind: DateKind = .used
+
+    var body: some View {
+        if let date {
+            Text(Self.text(for: date))
+                .font(.system(size: 10.5, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(color(for: date))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(color(for: date).opacity(0.13)))
+                .fixedSize()
+                .help("\(kind.label.capitalized) \(date.formatted(date: .abbreviated, time: .shortened))")
+        }
+    }
+
+    /// "today", "3 days", "2 wk", "5 mo", "2 yr".
+    static func text(for date: Date, now: Date = Date()) -> String {
+        let days = Int(now.timeIntervalSince(date) / 86_400)
+        switch days {
+        case ..<1: return "today"
+        case 1: return "1 day"
+        case ..<14: return "\(days) days"
+        case ..<60: return "\(days / 7) wk"
+        case ..<730: return "\(days / 30) mo"
+        default: return "\(days / 365) yr"
+        }
+    }
+
+    private func color(for date: Date) -> Color {
+        let days = Date().timeIntervalSince(date) / 86_400
+        if days < 2 { return Palette.green }
+        if days < 30 { return Palette.secondaryText }
+        return Palette.orange
+    }
+}
+
+/// The size, easy to read: what cleaning frees, and under it what the whole thing takes when that's more.
+struct SizeColumn: View {
+    let size: Int64
+    var whole: Int64?
+    var isKept = false
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(ByteFormat.standard(size))
+                .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(isKept ? Palette.secondaryText : Color.primary)
+            if let whole, whole > size {
+                Text("of \(ByteFormat.short(whole))")
+                    .font(.system(size: 10))
+                    .monospacedDigit()
+                    .foregroundStyle(Palette.secondaryText)
+            }
+        }
+        .frame(minWidth: 58, alignment: .trailing)
     }
 }
 
@@ -466,12 +568,10 @@ private struct WorktreeGroupView: View {
                         .font(.caption)
                         .foregroundStyle(Palette.secondaryText)
                         .lineLimit(1)
-                        .help(group.lastUsed.map { "Last used \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
                 }
                 Spacer(minLength: 8)
-                Text(ByteFormat.standard(group.size))
-                    .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                    .monospacedDigit()
+                AgeBadge(date: group.lastUsed)
+                SizeColumn(size: group.diskSize)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
                     .foregroundStyle(.tertiary)
@@ -499,11 +599,13 @@ private struct WorktreeGroupView: View {
         }
     }
 
-    /// "3 worktrees · last used 2 weeks ago".
+    /// "3 worktrees · 2.1 GB can be freed".
     private var subtitle: String {
         var parts = [group.items.count == 1 ? "1 worktree" : "\(group.items.count) worktrees"]
-        if let lastUsed = group.lastUsed {
-            parts.append("last used \(lastUsed.formatted(.relative(presentation: .named)))")
+        if group.size == 0 {
+            parts.append("nothing to clean")
+        } else if group.size < group.diskSize {
+            parts.append("\(ByteFormat.short(group.size)) can be freed")
         }
         return parts.joined(separator: " · ")
     }
@@ -519,11 +621,22 @@ private struct ItemRow: View {
     @State private var isHovering = false
     @State private var showsInfo = false
 
-    private var isSelected: Bool { model.selection.contains(item.id) }
+    private var isSelected: Bool { model.selection.contains(item.id) && model.canSelect(item) }
+    /// From the last scan, not measured again yet.
+    private var isStale: Bool { model.staleIDs.contains(item.id) }
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
-            CheckBox(state: isSelected ? .on : .off) { model.toggle(item) }
+            if item.isKept {
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Palette.secondaryText)
+                    .frame(width: 16, height: 16)
+                    .help("Kept: shown for its size, never cleaned")
+            } else {
+                CheckBox(state: isSelected ? .on : .off) { model.toggle(item) }
+                    .disabled(!model.canSelect(item))
+            }
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title)
                     .font(.system(size: 12.5))
@@ -535,27 +648,29 @@ private struct ItemRow: View {
                         .foregroundStyle(Palette.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .help(item.lastUsed.map { "\(item.dateKind.label.capitalized) \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "")
                 }
                 costLine
                 suggestionLine
                 projectLine
                 worktreeLine
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
+            AgeBadge(date: item.lastUsed, kind: item.dateKind)
             VStack(alignment: .trailing, spacing: 3) {
-                Text(ByteFormat.standard(item.size))
-                    .font(.system(size: 11.5, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Palette.secondaryText)
-                switch item.safety {
-                case .review: Tag(text: "Review", color: Palette.orange)
-                case .personal: Tag(text: "To Trash", color: Palette.blue)
-                case .safe: EmptyView()
+                SizeColumn(size: item.size, whole: item.footprint, isKept: item.isKept)
+                if item.isKept {
+                    Tag(text: "Kept", color: Palette.secondaryText)
+                } else {
+                    switch item.safety {
+                    case .review: Tag(text: "Review", color: Palette.orange)
+                    case .personal: Tag(text: "To Trash", color: Palette.blue)
+                    case .safe: EmptyView()
+                    }
                 }
             }
             infoButton
         }
+        .opacity(isStale ? 0.5 : 1)
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background {
@@ -630,7 +745,8 @@ private struct ItemRow: View {
     @ViewBuilder
     private var worktreeLine: some View {
         if let worktree = item.worktree {
-            let at = worktree.branch ?? "detached at \(worktree.head.prefix(7))"
+            // A leftover folder has no branch or commit to name.
+            let at = worktree.isLeftover ? nil : worktree.branch ?? "detached at \(worktree.head.prefix(7))"
             let parts = [showsRepository ? worktree.repositoryName : nil, at == item.title ? nil : at, worktree.tool].compactMap { $0 }
             Label {
                 Text(parts.joined(separator: " · "))
@@ -667,14 +783,10 @@ private struct ItemRow: View {
         }
     }
 
-    /// "used 2 days ago" first so it survives truncation.
+    /// The detail line. When it was used is in the badge.
     private var subtitle: String? {
-        var parts: [String] = []
-        if let lastUsed = item.lastUsed {
-            parts.append("\(item.dateKind.label) \(lastUsed.formatted(.relative(presentation: .named)))")
-        }
-        if let detail = item.detail, !detail.isEmpty { parts.append(detail) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        guard let detail = item.detail, !detail.isEmpty else { return nil }
+        return detail
     }
 }
 
