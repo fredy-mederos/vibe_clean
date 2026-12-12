@@ -77,8 +77,9 @@ enum MenuBarWindow {
 import SwiftUI
 
 /// Debug builds: pictures of the menu bar window without the menu bar, for checks and screenshots.
-/// `-SnapshotAtLaunch <file.png>` writes it right at launch (the last scan, dimmed), `-SnapshotAfterScan <file.png>`
-/// once the scan is done; `-SnapshotAppearance dark|light` picks the look, `-QuitAfterSnapshot YES` quits after.
+/// `-SnapshotAtLaunch <file.png>` writes it right at launch (the last scan, dimmed), `-SnapshotDuringScan <file.png>`
+/// 20 seconds into the scan, `-SnapshotAfterScan <file.png>` once it's done; `-SnapshotFullList YES` shows the
+/// whole list; `-SnapshotAppearance dark|light` picks the look, `-QuitAfterSnapshot YES` quits after.
 @MainActor
 enum PopoverSnapshot {
     static func writeIfAsked(_ key: String, model: AppModel) async {

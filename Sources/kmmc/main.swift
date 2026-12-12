@@ -149,9 +149,15 @@ case "worktrees":
                 print("   \(PathFormat.abbreviated(entry.path)): git couldn't read it")
                 continue
             }
-            let state = info.isMerged ? "merged into \(info.base ?? "?") (\(info.merge.map { "\($0)" } ?? ""))" : "kept: \(info.keptSummary)"
             let openBy = openFiles?.processes(using: entry.path) ?? []
             let offered = scanner.item(for: info, openBy: openBy)
+            let state = if info.isMerged {
+                "merged into \(info.base ?? "?") (\(info.merge.map { "\($0)" } ?? ""))"
+            } else if offered.action.removesWorktree {
+                "not merged, its commits stay on \(info.commitsKeptOn ?? "?")"
+            } else {
+                "kept: \(info.keptSummary)"
+            }
             let offer = offered.isKept
                 ? "nothing to clean, takes \(ByteFormat.standard(offered.size))"
                 : "\(offered.action.removesWorktree ? "remove worktree" : "build folders") \(ByteFormat.standard(offered.size))"

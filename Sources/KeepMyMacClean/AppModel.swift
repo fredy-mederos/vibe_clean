@@ -96,7 +96,8 @@ final class AppModel {
         await PopoverSnapshot.writeIfAsked("SnapshotAtLaunch", model: self)
         Task { await rescan() }
         // The scan's first results, then wait for the end.
-        try? await Task.sleep(for: .seconds(1))
+        try? await Task.sleep(for: .seconds(20))
+        await PopoverSnapshot.writeIfAsked("SnapshotDuringScan", model: self)
         while isScanning { try? await Task.sleep(for: .seconds(1)) }
         await PopoverSnapshot.writeIfAsked("SnapshotAfterScan", model: self)
         PopoverSnapshot.quitIfAsked()

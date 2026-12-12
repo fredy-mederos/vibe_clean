@@ -8,7 +8,12 @@ struct PopoverView: View {
     @State private var contentHeight: CGFloat = 0
 
     /// The list grows with its content up to this height, then scrolls.
+    #if DEBUG
+    /// `-SnapshotFullList YES` shows the whole list, for pictures of it.
+    private let maxListHeight: CGFloat = UserDefaults.standard.bool(forKey: "SnapshotFullList") ? 20_000 : 430
+    #else
     private let maxListHeight: CGFloat = 430
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
