@@ -118,7 +118,10 @@ case "worktrees":
     let scanner = WorktreesScanner()
     let openFiles = OpenFiles.current()
     let filter = arguments.dropFirst().first
-    let entries = GitWorktrees.find(in: ProjectDiscovery.projects(inLocations: locations()), home: home)
+    let gitDirs = GitWorktrees.repositories(
+        of: ProjectDiscovery.projects(inLocations: locations()) + ProjectDiscovery.repositories(inLocations: locations()), home: home
+    )
+    let entries = gitDirs.flatMap(GitWorktrees.linkedWorktrees(of:))
         .filter { entry in filter.map { entry.path.path.contains($0) } ?? true }
     // Repositories whose worktrees were all used longest ago first, and in each, the longest unused worktree first.
     struct Checked { var entry: GitWorktrees.Entry; var info: WorktreeInfo?; var seconds: TimeInterval }
@@ -164,6 +167,15 @@ case "worktrees":
             }
         }
         print()
+    }
+    let leftovers = GitWorktrees.leftovers(of: gitDirs).filter { leftover in filter.map { leftover.path.path.contains($0) } ?? true }
+    if !leftovers.isEmpty {
+        print("== Folders among worktrees that git doesn't list")
+        for leftover in leftovers {
+            let item = scanner.item(for: leftover)
+            print("   \(item.title)  \(ByteFormat.standard(item.size))  → to the Trash [review]")
+            print("      \(PathFormat.abbreviated(leftover.path))")
+        }
     }
 
 case "digest":

@@ -158,7 +158,7 @@ public struct WorktreesScanner: CleanupScanner {
     }
 
     /// A folder in a repository's worktrees folder that git doesn't list: moved to the Trash, as Review.
-    func item(for leftover: GitWorktrees.Leftover) -> CleanupItem {
+    public func item(for leftover: GitWorktrees.Leftover) -> CleanupItem {
         var info = WorktreeInfo(
             path: leftover.path,
             gitDir: leftover.gitDir,

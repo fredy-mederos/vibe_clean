@@ -261,7 +261,7 @@ public enum GitWorktrees {
     }
 
     /// The worktrees registered in a repository whose folders still exist.
-    static func linkedWorktrees(of gitDir: URL) -> [Entry] {
+    public static func linkedWorktrees(of gitDir: URL) -> [Entry] {
         FileInfo.subdirectories(of: gitDir.appendingPathComponent("worktrees")).compactMap { admin in
             guard let line = firstLine(of: admin.appendingPathComponent("gitdir")) else { return nil }
             let dotGit = resolve(line, relativeTo: admin)
