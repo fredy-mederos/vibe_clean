@@ -34,11 +34,14 @@ before the rename, 1.1.0, ask for the old repository name, which GitHub redirect
 - Don't push yet. The build stamps the commit it's made from, so the version is committed first.
 
 5. Build, sign, notarize, staple.
-- Run:
+- Run, with the Developer ID that `security find-identity -v -p codesigning` lists:
 ```bash
-APP_SIGN_IDENTITY="Developer ID Application: Fredy Mederos (R72WZKM2MR)" \
+APP_SIGN_IDENTITY="Developer ID Application: Fredy Mederos Leon (R72WZKM2MR)" \
   NOTARY_KEYCHAIN_PROFILE="wispr-notary" scripts/release.sh
 ```
+- Without that keychain profile (`xcrun notarytool history --keychain-profile wispr-notary` fails), notarize
+  with an App Store Connect API key instead of `NOTARY_KEYCHAIN_PROFILE`: `NOTARY_API_KEY=<path to the .p8>`,
+  `NOTARY_API_KEY_ID` and `NOTARY_API_ISSUER`. Never print the key.
 - If it fails, stop and report the error. The version commit stays local and unpushed.
 
 6. Push the commit, then create and push the tag.

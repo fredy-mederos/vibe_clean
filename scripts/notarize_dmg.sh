@@ -4,6 +4,8 @@
 # Credentials, either a keychain profile (stored once per Mac with
 # `xcrun notarytool store-credentials <profile> --apple-id <id> --team-id <team> --password <app-specific password>`):
 #   NOTARY_KEYCHAIN_PROFILE=<profile> scripts/notarize_dmg.sh
+# or an App Store Connect API key (Users and Access → Integrations, Developer role or higher):
+#   NOTARY_API_KEY=<path/to/AuthKey_ID.p8> NOTARY_API_KEY_ID=<key id> NOTARY_API_ISSUER=<issuer id> scripts/notarize_dmg.sh
 # or an Apple ID with an app-specific password:
 #   NOTARY_APPLE_ID=<id> NOTARY_TEAM_ID=<team> NOTARY_PASSWORD=<password> scripts/notarize_dmg.sh
 set -euo pipefail
@@ -13,8 +15,12 @@ dmg="dist/VibeClean.dmg"
 
 if [[ -n "${NOTARY_KEYCHAIN_PROFILE:-}" ]]; then
   auth=(--keychain-profile "$NOTARY_KEYCHAIN_PROFILE")
+elif [[ -n "${NOTARY_API_KEY:-}" ]]; then
+  : "${NOTARY_API_KEY_ID:?Set NOTARY_API_KEY_ID}"
+  : "${NOTARY_API_ISSUER:?Set NOTARY_API_ISSUER}"
+  auth=(--key "$NOTARY_API_KEY" --key-id "$NOTARY_API_KEY_ID" --issuer "$NOTARY_API_ISSUER")
 else
-  : "${NOTARY_APPLE_ID:?Set NOTARY_KEYCHAIN_PROFILE, or NOTARY_APPLE_ID, NOTARY_TEAM_ID and NOTARY_PASSWORD}"
+  : "${NOTARY_APPLE_ID:?Set NOTARY_KEYCHAIN_PROFILE, NOTARY_API_KEY (with NOTARY_API_KEY_ID and NOTARY_API_ISSUER), or NOTARY_APPLE_ID, NOTARY_TEAM_ID and NOTARY_PASSWORD}"
   : "${NOTARY_TEAM_ID:?Set NOTARY_TEAM_ID}"
   : "${NOTARY_PASSWORD:?Set NOTARY_PASSWORD}"
   auth=(--apple-id "$NOTARY_APPLE_ID" --team-id "$NOTARY_TEAM_ID" --password "$NOTARY_PASSWORD")
