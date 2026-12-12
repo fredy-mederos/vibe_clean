@@ -13,6 +13,8 @@ public struct ScanContext: Sendable {
     public var projects: [URL]?
     /// Your own temp folder (`TemporaryFolder.user`), searched for leftovers. Nil skips it, as in tests.
     public var temporaryDirectory: URL?
+    /// Simulator runtimes are listed for their size but never offered (Settings can allow deleting them).
+    public var keepsSimulatorRuntimes: Bool
 
     public init(
         home: URL,
@@ -20,7 +22,8 @@ public struct ScanContext: Sendable {
         applicationFolders: [URL]? = nil,
         runsSystemCommands: Bool = true,
         largeFileMinimumSize: Int64 = 500_000_000,
-        temporaryDirectory: URL? = nil
+        temporaryDirectory: URL? = nil,
+        keepsSimulatorRuntimes: Bool = true
     ) {
         self.home = home
         self.projectLocations = projectLocations
@@ -28,6 +31,7 @@ public struct ScanContext: Sendable {
         self.runsSystemCommands = runsSystemCommands
         self.largeFileMinimumSize = largeFileMinimumSize
         self.temporaryDirectory = temporaryDirectory
+        self.keepsSimulatorRuntimes = keepsSimulatorRuntimes
     }
 
     func path(_ relative: String) -> URL {

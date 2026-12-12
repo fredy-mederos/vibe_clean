@@ -39,7 +39,8 @@ case "scan":
         home: home,
         projectLocations: locations(),
         largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
-        temporaryDirectory: TemporaryFolder.user
+        temporaryDirectory: TemporaryFolder.user,
+        keepsSimulatorRuntimes: SettingsStore().load().keepSimulatorRuntimes
     )
     print("Project locations: \(context.projectLocations.map { PathFormat.abbreviated($0) }.joined(separator: ", "))\n")
     let start = Date()
@@ -63,14 +64,16 @@ case "scan":
         let shown = String(format: "first shown after %.1fs", firstSeen[category.id] ?? 0)
         print("== \(category.title): \(ByteFormat.standard(category.totalSize)) (\(category.items.count) items, \(shown))")
         for item in category.items {
-            totals[item.safety, default: 0] += item.size
+            if !item.isKept { totals[item.safety, default: 0] += item.size }
             let size = ByteFormat.standard(item.size).padding(toLength: 10, withPad: " ", startingAt: 0)
-            let badge = switch item.safety {
+            let badge = item.isKept ? "[kept] " : switch item.safety {
             case .safe: ""
             case .review: "[review] "
             case .personal: "[to trash] "
             }
-            print("   \(size) \(badge)\(item.title)\(item.detail.map { " — \($0)" } ?? "")")
+            let used = item.lastUsed.map { " · \(item.dateKind.label) \($0.formatted(.relative(presentation: .named)))" } ?? ""
+            let whole = item.footprint.map { " (of \(ByteFormat.standard($0)))" } ?? ""
+            print("   \(size) \(badge)\(item.title)\(item.detail.map { " — \($0)" } ?? "")\(whole)\(used)")
             for kept in item.skipped {
                 print("              kept \(kept.url.lastPathComponent)/ (\(kept.reason))")
             }

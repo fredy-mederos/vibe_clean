@@ -14,6 +14,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var smartSuggestions = false
     /// A notification once a week saying how free space changed and what grew.
     public var weeklySummary = true
+    /// Simulator runtimes are shown for their size but never offered for cleaning.
+    public var keepSimulatorRuntimes = true
+    /// How each category's list is ordered, by category ID. Categories without one use their own default.
+    public var itemOrders: [String: ItemOrder] = [:]
 
     public init() {}
 
@@ -29,6 +33,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
         largeFileThresholdMB = try container.decodeIfPresent(Int.self, forKey: .largeFileThresholdMB) ?? defaults.largeFileThresholdMB
         smartSuggestions = try container.decodeIfPresent(Bool.self, forKey: .smartSuggestions) ?? defaults.smartSuggestions
         weeklySummary = try container.decodeIfPresent(Bool.self, forKey: .weeklySummary) ?? defaults.weeklySummary
+        keepSimulatorRuntimes = try container.decodeIfPresent(Bool.self, forKey: .keepSimulatorRuntimes) ?? defaults.keepSimulatorRuntimes
+        // An order this version doesn't know is dropped rather than failing the whole file.
+        let orders = try? container.decodeIfPresent([String: String].self, forKey: .itemOrders)
+        itemOrders = (orders ?? [:]).compactMapValues(ItemOrder.init(rawValue:))
     }
 
     public var lowSpaceThresholdBytes: Int64 { Int64(lowSpaceThresholdGB) * 1_000_000_000 }

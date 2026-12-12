@@ -11,7 +11,7 @@ public enum Safety: String, Sendable, Codable, Hashable {
 }
 
 /// What cleaning an item actually does.
-public enum CleanupAction: Sendable, Hashable {
+public enum CleanupAction: Sendable, Hashable, Codable {
     /// Permanently remove these files or folders.
     case removePaths([URL])
     /// Run a tool's own cleanup command (preferred when one exists, e.g. `xcrun simctl delete unavailable`).
@@ -21,6 +21,9 @@ public enum CleanupAction: Sendable, Hashable {
     /// Remove a linked git worktree with `git worktree remove`, if it's still on the commit that was scanned.
     /// Git refuses when files changed since; the branch stays. `gitDir` is the repository's shared git folder.
     case removeWorktree(gitDir: URL, worktree: URL, head: String)
+    /// Nothing: the item is listed so you see the space it takes, and it's never cleaned. Simulator runtimes you
+    /// keep, or a worktree holding work that exists nowhere else.
+    case keep
 
     public var movesToTrash: Bool {
         if case .moveToTrash = self { return true }
@@ -34,7 +37,7 @@ public enum CleanupAction: Sendable, Hashable {
 }
 
 /// What cleaning an item costs you, from cheapest to most serious.
-public enum CostLevel: Int, Sendable, Hashable, Comparable, CaseIterable {
+public enum CostLevel: Int, Sendable, Hashable, Comparable, CaseIterable, Codable {
     /// Recreated locally; the next build is slower.
     case rebuild
     /// Fetched again from the network when needed.
@@ -57,7 +60,7 @@ public enum CostLevel: Int, Sendable, Hashable, Comparable, CaseIterable {
 }
 
 /// What `CleanupItem.lastUsed` means for this item, for display ("used 2 days ago", "added 3 months ago").
-public enum DateKind: String, Sendable, Hashable {
+public enum DateKind: String, Sendable, Hashable, Codable {
     case used, opened, added, modified
 
     public var label: String {
@@ -71,7 +74,7 @@ public enum DateKind: String, Sendable, Hashable {
 }
 
 /// Something that should not be running while an item is cleaned (Xcode, Android Studio, the Gradle daemon...).
-public struct Blocker: Sendable, Hashable {
+public struct Blocker: Sendable, Hashable, Codable {
     public var name: String
     public var bundleIDs: [String]
     /// Matched with `pgrep -f` for things that are not regular apps.
@@ -94,14 +97,17 @@ public struct Blocker: Sendable, Hashable {
     public static let remotion = Blocker(name: "Remotion renders", processPattern: "remotion")
 }
 
-public struct CleanupItem: Identifiable, Sendable, Hashable {
+public struct CleanupItem: Identifiable, Sendable, Hashable, Codable {
     /// Stable across scans (usually derived from the path) so selections survive a rescan.
     public let id: String
     public var title: String
     /// Short secondary line, e.g. the project path or "Newest for this device".
     public var detail: String?
-    /// Bytes on disk.
+    /// Bytes cleaning it frees. For a kept item, what it takes.
     public var size: Int64
+    /// What the whole thing takes when cleaning frees only part of it, like a worktree whose build folders are
+    /// offered. Nil when cleaning frees all of it.
+    public var footprint: Int64?
     public var safety: Safety
     public var action: CleanupAction
     /// Why it's listed, and for Review items why it needs a look. One sentence.
@@ -130,6 +136,7 @@ public struct CleanupItem: Identifiable, Sendable, Hashable {
         title: String,
         detail: String? = nil,
         size: Int64,
+        footprint: Int64? = nil,
         safety: Safety,
         action: CleanupAction,
         reason: String? = nil,
@@ -149,6 +156,7 @@ public struct CleanupItem: Identifiable, Sendable, Hashable {
         self.title = title
         self.detail = detail
         self.size = size
+        self.footprint = footprint
         self.safety = safety
         self.action = action
         self.reason = reason
@@ -166,7 +174,15 @@ public struct CleanupItem: Identifiable, Sendable, Hashable {
     }
 }
 
-public struct CleanupCategory: Identifiable, Sendable {
+extension CleanupItem {
+    /// Listed only so you see the space it takes: it can't be selected or cleaned.
+    public var isKept: Bool { action == .keep }
+
+    /// The space it takes on disk: all of it, also when cleaning frees only part.
+    public var diskSize: Int64 { max(footprint ?? size, size) }
+}
+
+public struct CleanupCategory: Identifiable, Sendable, Codable {
     public let id: String
     public var title: String
     /// SF Symbol name.
@@ -180,18 +196,61 @@ public struct CleanupCategory: Identifiable, Sendable {
         self.items = items
     }
 
-    public var totalSize: Int64 { items.reduce(0) { $0 + $1.size } }
+    /// The items that can be selected and cleaned: all but the kept ones.
+    public var cleanableItems: [CleanupItem] { items.filter { !$0.isKept } }
+
+    /// What cleaning everything in it would free. Kept items don't count.
+    public var totalSize: Int64 { cleanableItems.reduce(0) { $0 + $1.size } }
+
+    /// What kept items take: shown, never cleaned.
+    public var keptSize: Int64 { items.filter(\.isKept).reduce(0) { $0 + $1.size } }
 
     public func size(of safety: Safety) -> Int64 {
-        items.filter { $0.safety == safety }.reduce(0) { $0 + $1.size }
+        cleanableItems.filter { $0.safety == safety }.reduce(0) { $0 + $1.size }
     }
 
     /// Safe items not used since `date`, e.g. build folders of projects untouched for months.
     public func inactiveItems(notUsedSince date: Date) -> [CleanupItem] {
-        items.filter { item in
+        cleanableItems.filter { item in
             guard item.safety == .safe, let lastUsed = item.lastUsed else { return false }
             return lastUsed < date
         }
+    }
+}
+
+/// How a list is ordered, chosen for each category.
+public enum ItemOrder: String, Sendable, Codable, CaseIterable {
+    /// Longest unused first: what you haven't touched in a while is at the top.
+    case leastRecent
+    /// Most recently used first.
+    case mostRecent
+    /// Biggest first.
+    case largest
+
+    public var label: String {
+        switch self {
+        case .leastRecent: "Oldest"
+        case .mostRecent: "Newest"
+        case .largest: "Largest"
+        }
+    }
+
+    /// Whether `a` comes before `b`. Items without a date go after dated ones; ties go to the bigger one.
+    public func areInOrder(_ a: CleanupItem, _ b: CleanupItem) -> Bool {
+        Self.areInOrder(a.lastUsed, a.diskSize, b.lastUsed, b.diskSize, by: self)
+    }
+
+    /// The same order for anything with a date and a size, such as a repository's worktrees.
+    static func areInOrder(_ firstDate: Date?, _ firstSize: Int64, _ secondDate: Date?, _ secondSize: Int64, by order: ItemOrder) -> Bool {
+        if order != .largest {
+            switch (firstDate, secondDate) {
+            case let (first?, second?) where first != second: return order == .leastRecent ? first < second : first > second
+            case (_?, nil): return true
+            case (nil, _?): return false
+            default: break
+            }
+        }
+        return firstSize > secondSize
     }
 }
 
@@ -199,12 +258,7 @@ extension CleanupItem {
     /// Longest unused first, so what you haven't touched in a while is at the top. Items without a date go last;
     /// among equal dates, the biggest first.
     public static func leastRecentlyUsedFirst(_ a: CleanupItem, _ b: CleanupItem) -> Bool {
-        switch (a.lastUsed, b.lastUsed) {
-        case let (first?, second?) where first != second: first < second
-        case (_?, nil): true
-        case (nil, _?): false
-        default: a.size > b.size
-        }
+        ItemOrder.leastRecent.areInOrder(a, b)
     }
 }
 
@@ -214,18 +268,21 @@ public struct WorktreeGroup: Identifiable, Sendable {
     public var id: String
     /// The main checkout's folder name, with its parent folder when two repositories share a name.
     public var repositoryName: String
-    /// Longest unused first.
+    /// In the order asked for, longest unused first by default.
     public var items: [CleanupItem]
 
-    public var size: Int64 { items.reduce(0) { $0 + $1.size } }
+    /// What cleaning all of its worktrees would free.
+    public var size: Int64 { items.filter { !$0.isKept }.reduce(0) { $0 + $1.size } }
+    /// What its worktrees take on disk, also the parts that aren't offered.
+    public var diskSize: Int64 { items.reduce(0) { $0 + $1.diskSize } }
     /// When any of its worktrees was last used.
     public var lastUsed: Date? { items.compactMap(\.lastUsed).max() }
 }
 
 extension CleanupCategory {
-    /// Its items by repository, the repository whose worktrees were all used longest ago first. Nil unless every
-    /// item is a worktree.
-    public var worktreeGroups: [WorktreeGroup]? {
+    /// Its items by repository, longest unused repository first (or as `order` asks). Nil unless every item is a
+    /// worktree.
+    public func worktreeGroups(order: ItemOrder = .leastRecent) -> [WorktreeGroup]? {
         guard !items.isEmpty, items.allSatisfy({ $0.worktree != nil }) else { return nil }
         let byRepository = Dictionary(grouping: items) { $0.worktree!.gitDir.standardizedFileURL.path }
         let nameCounts = Dictionary(byRepository.values.map { ($0[0].worktree!.repositoryName, 1) }, uniquingKeysWith: +)
@@ -237,15 +294,16 @@ extension CleanupCategory {
                 let checkout = info.gitDir.lastPathComponent == ".git" ? info.gitDir.deletingLastPathComponent() : info.gitDir
                 name += " (\(checkout.deletingLastPathComponent().lastPathComponent))"
             }
-            return WorktreeGroup(id: gitDir, repositoryName: name, items: items.sorted(by: CleanupItem.leastRecentlyUsedFirst))
+            return WorktreeGroup(id: gitDir, repositoryName: name, items: items.sorted(by: order.areInOrder))
         }
         return groups.sorted { a, b in
-            switch (a.lastUsed, b.lastUsed) {
-            case let (first?, second?) where first != second: first < second
-            case (_?, nil): true
-            case (nil, _?): false
-            default: a.repositoryName.localizedStandardCompare(b.repositoryName) == .orderedAscending
+            if a.lastUsed == b.lastUsed, a.diskSize == b.diskSize {
+                return a.repositoryName.localizedStandardCompare(b.repositoryName) == .orderedAscending
             }
+            return ItemOrder.areInOrder(a.lastUsed, a.diskSize, b.lastUsed, b.diskSize, by: order)
         }
     }
+
+    /// Longest unused repository first, as the list starts.
+    public var worktreeGroups: [WorktreeGroup]? { worktreeGroups(order: .leastRecent) }
 }

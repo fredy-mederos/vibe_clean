@@ -112,6 +112,8 @@ public struct Cleaner: Sendable {
                     let message = output.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
                     return CleanupOutcome(item: item, error: message.isEmpty ? "The command failed (\(output.status))." : message)
                 }
+            case .keep:
+                return CleanupOutcome(item: item, error: "It's kept: nothing was cleaned.")
             }
             return CleanupOutcome(item: item, error: nil)
         } catch {

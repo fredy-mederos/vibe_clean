@@ -55,6 +55,88 @@ import Testing
         #expect(SimulatorDevice.runtimeName("com.apple.CoreSimulator.SimRuntime.iOS-27-2-iPhone19-4") == "iOS 27.2")
     }
 
+    func runtime(_ version: String = "27.2") -> SimulatorRuntime {
+        SimulatorRuntime(
+            identifier: "9C897C6B", runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2",
+            platformIdentifier: "com.apple.platform.iphonesimulator", version: version, sizeBytes: 8_340_000_000, deletable: true
+        )
+    }
+
+    @Test func runtimesAreKeptAndOnlyShown() {
+        let devices = [
+            SimulatorDevice(udid: "A", name: "iPhone 17", isAvailable: true, runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2"),
+            SimulatorDevice(udid: "B", name: "iPad Air", isAvailable: true, runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2"),
+        ]
+        let kept = XcodeScanner.runtimeItem(runtime(), devices: devices, keeps: true)
+        #expect(kept.action == .keep)
+        #expect(kept.isKept)
+        #expect(kept.size == 8_340_000_000)
+        #expect(kept.title == "iOS 27.2 simulator runtime")
+        #expect(kept.detail == "Kept · 2 simulators use it")
+        #expect(kept.id == "xcode.runtime:9C897C6B")
+
+        // Settings can offer them again, as before.
+        let offered = XcodeScanner.runtimeItem(runtime(), devices: [], keeps: false)
+        #expect(offered.action == .command(executable: "/usr/bin/xcrun", arguments: ["simctl", "runtime", "delete", "9C897C6B"]))
+        #expect(offered.detail == "No simulators use it")
+        #expect(offered.safety == .review)
+    }
+
+    @Test func keptItemsCountNowhere() {
+        let kept = XcodeScanner.runtimeItem(runtime(), devices: [], keeps: true)
+        let other = CleanupItem(id: "x", title: "x", size: 1_000_000, safety: .review, action: .removePaths([]))
+        let category = CleanupCategory(id: "xcode", title: "Xcode", symbol: "hammer", items: [kept, other])
+        #expect(category.totalSize == 1_000_000)
+        #expect(category.size(of: .review) == 1_000_000)
+        #expect(category.keptSize == 8_340_000_000)
+        #expect(category.cleanableItems.map(\.id) == ["x"])
+        #expect(Cleaner(home: URL(fileURLWithPath: "/tmp")).clean(kept).error != nil)
+    }
+
+    @Test func throwawaySimulatorsAreDeletedWhole() throws {
+        let home = try TestHome()
+        let data = try home.folder("Library/Developer/CoreSimulator/Devices/T1/data")
+        try home.file("Library/Developer/CoreSimulator/Devices/T1/data/Containers/app.db", bytes: 2_000_000)
+        try home.file("Library/Developer/CoreSimulator/Devices/T1/device.plist", bytes: 1_000)
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let device = SimulatorDevice(
+            udid: "T1", name: "Acme tmp iPhone 2", isAvailable: true, runtimeIdentifier: "com.apple.CoreSimulator.SimRuntime.iOS-27-2",
+            state: "Shutdown", dataPath: data, lastUsed: now.addingTimeInterval(-5 * 86_400)
+        )
+        let item = try #require(XcodeScanner.throwawaySimulatorItem(device, now: now))
+        #expect(item.id == "xcode.simulator-throwaway:T1")
+        #expect(item.title == "Acme tmp iPhone 2")
+        #expect(item.action == .command(executable: "/usr/bin/xcrun", arguments: ["simctl", "delete", "T1"]))
+        #expect(item.safety == .safe)
+        #expect(item.size >= 2_001_000)
+        #expect(item.lastUsed == device.lastUsed)
+        #expect(item.detail == "Throwaway simulator · iOS 27.2")
+
+        // Used in the last two days: a task may still need it.
+        var recent = device
+        recent.lastUsed = now.addingTimeInterval(-3600)
+        #expect(XcodeScanner.throwawaySimulatorItem(recent, now: now)?.safety == .review)
+        // Running ones can't be deleted.
+        var running = device
+        running.state = "Booted"
+        #expect(XcodeScanner.throwawaySimulatorItem(running, now: now) == nil)
+        // Your own simulators are never deleted, only their data erased.
+        var own = device
+        own.name = "iPhone 17 Pro"
+        #expect(XcodeScanner.throwawaySimulatorItem(own, now: now) == nil)
+        #expect(XcodeScanner.simulatorDataItem(device, minimumSize: 1_000_000) == nil)
+        #expect(XcodeScanner.simulatorDataItem(own, minimumSize: 1_000_000) != nil)
+    }
+
+    @Test func recognizesThrowawayNames() {
+        #expect(SimulatorDevice.isThrowaway(name: "Acme tmp iPhone 225430"))
+        #expect(SimulatorDevice.isThrowaway(name: "Toolset tmp"))
+        #expect(SimulatorDevice.isThrowaway(name: "My App tmp iPad"))
+        #expect(!SimulatorDevice.isThrowaway(name: "iPhone 17"))
+        #expect(!SimulatorDevice.isThrowaway(name: "tmp iPhone"))
+        #expect(!SimulatorDevice.isThrowaway(name: "Acme tmpfs"))
+    }
+
     @Test func nothingToDoWhenAllAreAvailable() {
         let devices = [SimulatorDevice(udid: "CCC", name: "iPhone 17", isAvailable: true, runtimeIdentifier: "iOS-27-0")]
         let context = ScanContext(home: URL(fileURLWithPath: "/tmp"), projectLocations: [], runsSystemCommands: false)

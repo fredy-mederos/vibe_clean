@@ -178,6 +178,16 @@ final class AppModel {
 
     // MARK: Scanning
 
+    private var scanContext: ScanContext {
+        ScanContext(
+            home: home,
+            projectLocations: projectLocations,
+            largeFileMinimumSize: settings.largeFileThresholdBytes,
+            temporaryDirectory: TemporaryFolder.user,
+            keepsSimulatorRuntimes: settings.keepSimulatorRuntimes
+        )
+    }
+
     /// Set when a rescan is asked for while one is running, so it runs again with fresh data.
     private var rescanRequested = false
 
@@ -193,13 +203,7 @@ final class AppModel {
             pendingMeasurements = 0
             scanStatus = nil
         }
-        let context = ScanContext(
-            home: home,
-            projectLocations: projectLocations,
-            largeFileMinimumSize: settings.largeFileThresholdBytes,
-            temporaryDirectory: TemporaryFolder.user
-        )
-        for await snapshot in ScanEngine.run(context: context) {
+        for await snapshot in ScanEngine.run(context: scanContext) {
             categories = snapshot.categories
             pendingMeasurements = snapshot.pending
         }
@@ -400,18 +404,16 @@ final class AppModel {
                 if FileManager.default.fileExists(atPath: worktree.path) { stillThere.append(item) }
             case .command:
                 commandItems.append(item)
+            case .keep:
+                stillThere.append(item)
             }
         }
         guard !commandItems.isEmpty else { return stillThere }
 
         let categoryIDs = Set(commandItems.compactMap { item in categories.first { $0.items.contains { $0.id == item.id } }?.id })
         let scanners = ScanEngine.scanners.filter { categoryIDs.contains($0.categoryID) }
-        let context = ScanContext(
-            home: home, projectLocations: projectLocations, largeFileMinimumSize: settings.largeFileThresholdBytes,
-            temporaryDirectory: TemporaryFolder.user
-        )
         var fresh: [CleanupItem] = []
-        for await snapshot in ScanEngine.run(scanners, context: context) {
+        for await snapshot in ScanEngine.run(scanners, context: scanContext) {
             fresh = snapshot.categories.flatMap(\.items)
         }
         for item in commandItems {

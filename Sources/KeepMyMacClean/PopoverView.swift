@@ -815,8 +815,12 @@ private struct ActionTargets: View {
                     skippedList
                 }
             case .removeWorktree(_, let worktree, _):
-                if let base = item.worktree?.base {
+                if let info = item.worktree, info.isMerged, let base = info.base {
                     Label("Merged into \(base), nothing uncommitted", systemImage: "checkmark.seal.fill")
+                        .font(.caption)
+                        .foregroundStyle(Palette.green)
+                } else if let keeper = item.worktree?.commitsKeptOn {
+                    Label("Nothing uncommitted, its commits stay on \(keeper)", systemImage: "checkmark.seal.fill")
                         .font(.caption)
                         .foregroundStyle(Palette.green)
                 }
@@ -828,6 +832,10 @@ private struct ActionTargets: View {
                 Text(([URL(fileURLWithPath: executable).lastPathComponent] + arguments).joined(separator: " "))
                     .font(.system(.caption, design: .monospaced))
                     .textSelection(.enabled)
+            case .keep:
+                Text("Nothing. It's listed so you can see the space it takes.")
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondaryText)
             }
         }
     }
@@ -838,6 +846,7 @@ private struct ActionTargets: View {
         case .moveToTrash: "Moves to the Trash"
         case .removeWorktree: "Removes this worktree"
         case .command: "Runs"
+        case .keep: "Kept"
         }
     }
 
@@ -846,6 +855,7 @@ private struct ActionTargets: View {
         case .removePaths, .removeWorktree: "trash"
         case .moveToTrash: "arrow.up.trash"
         case .command: "terminal"
+        case .keep: "lock"
         }
     }
 

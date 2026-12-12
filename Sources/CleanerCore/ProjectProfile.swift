@@ -3,7 +3,7 @@ import NaturalLanguage
 
 /// What a project is and how active it is, read from its own files and git history.
 /// The activity is always computed here; a language model may only describe what the project is.
-public struct ProjectProfile: Sendable, Hashable {
+public struct ProjectProfile: Sendable, Hashable, Codable {
     public var name: String
     /// "Next.js", "Flutter", "Android", "Xcode"...
     public var stack: String?

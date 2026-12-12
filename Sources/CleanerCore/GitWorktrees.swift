@@ -2,9 +2,9 @@ import Foundation
 
 /// A linked git worktree: an extra checkout of a repository made with `git worktree add`. Claude Code, Codex,
 /// Cursor and Conductor make one per task, each with its own build outputs, so they add up quickly.
-public struct WorktreeInfo: Sendable, Hashable {
+public struct WorktreeInfo: Sendable, Hashable, Codable {
     /// How everything committed in a worktree got into the base branch.
-    public enum Merge: Sendable, Hashable {
+    public enum Merge: Sendable, Hashable, Codable {
         /// Its commit is in the base branch's history: merged, fast-forwarded, or nothing new was committed.
         case contained
         /// Every commit has a twin in the base branch with the same changes (rebased or cherry-picked).
@@ -25,6 +25,10 @@ public struct WorktreeInfo: Sendable, Hashable {
     public var head: String
     /// Short branch name; nil when HEAD is detached.
     public var branch: String?
+    /// For a detached HEAD that isn't in the base branch: a branch or tag that has its commits.
+    public var containingRef: String?
+    /// A folder in a tool's worktrees folder that git no longer lists as a worktree of the repository.
+    public var isLeftover = false
     /// The branch it's compared with, like "main" or "origin/develop"; nil when the repository has none.
     public var base: String?
     /// How its commits got into `base`; nil when some aren't there.
@@ -47,6 +51,15 @@ public struct WorktreeInfo: Sendable, Hashable {
 
     /// Merged, and `git worktree remove` takes it: it isn't locked and has no submodules (git refuses those).
     public var canBeRemoved: Bool { isMerged && !isLocked && !hasSubmodules }
+
+    /// Where its commits stay when the folder is removed: its branch, or a branch or tag that has a detached
+    /// HEAD's commits. Nil when they'd be left without a name.
+    public var commitsKeptOn: String? { branch ?? containingRef }
+
+    /// Not merged, but removing it loses no commit and nothing uncommitted: they stay on `commitsKeptOn`.
+    public var canBeRemovedKeepingCommits: Bool {
+        !isMerged && !isLeftover && uncommitted.isEmpty && commitsKeptOn != nil && !isLocked && !hasSubmodules
+    }
 
     /// How it's listed: its folder name, or the branch when the app names folders after the repository
     /// (Codex: `<id>/<repository>`) or with random ids (Cursor).

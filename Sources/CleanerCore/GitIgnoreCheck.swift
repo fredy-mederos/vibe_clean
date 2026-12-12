@@ -1,6 +1,6 @@
 import Foundation
 
-public struct SkippedFolder: Sendable, Hashable {
+public struct SkippedFolder: Sendable, Hashable, Codable {
     public var url: URL
     public var reason: String
 }

@@ -247,30 +247,82 @@ public struct XcodeScanner: CleanupScanner {
             items.append(item)
         }
         items += devices.compactMap { Self.simulatorDataItem($0) }
-
-        for runtime in SimulatorRuntime.load() where runtime.deletable {
-            let users = devices.filter { $0.isAvailable && $0.runtimeIdentifier == runtime.runtimeIdentifier }.count
-            let name = "\(runtime.platformName) \(runtime.version)"
-            let size = "~\(ByteFormat.short(runtime.sizeBytes))"
-            items.append(CleanupItem(
-                id: "xcode.runtime:\(runtime.identifier)",
-                title: "\(runtime.platformName) \(runtime.version) simulator runtime",
-                detail: users == 0 ? "No simulators use it" : "\(users) simulator\(users == 1 ? "" : "s") use it",
-                size: runtime.sizeBytes,
-                safety: .review,
-                action: .command(executable: "/usr/bin/xcrun", arguments: ["simctl", "runtime", "delete", runtime.identifier]),
-                reason: users == 0
-                    ? "\(name) runtime that none of your simulators use."
-                    : "\(name) runtime used by \(ProjectFacts.count(users, "simulator")).",
-                cost: users == 0
-                    ? "\(size) re-download from Apple if you need \(name) again"
-                    : "\(size) re-download from Apple, and \(ProjectFacts.count(users, "simulator")) stop working until then",
-                costLevel: .redownload,
-                afterCleaning: "Download it again in Xcode → Settings → Components to test on \(name).",
-                blockers: [.simulator, .xcode]
-            ))
+        items += devices.compactMap { Self.throwawaySimulatorItem($0) }
+        items += SimulatorRuntime.load().filter(\.deletable).map {
+            Self.runtimeItem($0, devices: devices, keeps: context.keepsSimulatorRuntimes)
         }
         return items
+    }
+
+    /// A simulator runtime. Kept unless Settings allows deleting runtimes: it's listed so you see its size, and
+    /// never selected.
+    static func runtimeItem(_ runtime: SimulatorRuntime, devices: [SimulatorDevice], keeps: Bool) -> CleanupItem {
+        let users = devices.filter { $0.isAvailable && $0.runtimeIdentifier == runtime.runtimeIdentifier }.count
+        let name = "\(runtime.platformName) \(runtime.version)"
+        let size = "~\(ByteFormat.short(runtime.sizeBytes))"
+        let usage = users == 0 ? "No simulators use it" : "\(ProjectFacts.count(users, "simulator")) use it"
+        let id = "xcode.runtime:\(runtime.identifier)"
+        let title = "\(name) simulator runtime"
+        if keeps {
+            return CleanupItem(
+                id: id,
+                title: title,
+                detail: "Kept · \(usage)",
+                size: runtime.sizeBytes,
+                safety: .review,
+                action: .keep,
+                reason: "\(name) runtime, kept so your simulators keep working. Allow deleting runtimes in Settings to clean it here.",
+                afterCleaning: "Delete runtimes in Xcode → Settings → Components."
+            )
+        }
+        return CleanupItem(
+            id: id,
+            title: title,
+            detail: usage,
+            size: runtime.sizeBytes,
+            safety: .review,
+            action: .command(executable: "/usr/bin/xcrun", arguments: ["simctl", "runtime", "delete", runtime.identifier]),
+            reason: users == 0
+                ? "\(name) runtime that none of your simulators use."
+                : "\(name) runtime used by \(ProjectFacts.count(users, "simulator")).",
+            cost: users == 0
+                ? "\(size) re-download from Apple if you need \(name) again"
+                : "\(size) re-download from Apple, and \(ProjectFacts.count(users, "simulator")) stop working until then",
+            costLevel: .redownload,
+            afterCleaning: "Download it again in Xcode → Settings → Components to test on \(name).",
+            blockers: [.simulator, .xcode]
+        )
+    }
+}
+
+extension XcodeScanner {
+    /// A throwaway simulator used this recently may still belong to a running task, so it's Review.
+    static let throwawayInUseWithin: TimeInterval = 2 * 86_400
+
+    /// A throwaway simulator ("<App> tmp …", made by scripts and agents for one task), deleted whole with
+    /// `xcrun simctl delete`. Not while it's running.
+    static func throwawaySimulatorItem(_ device: SimulatorDevice, now: Date = Date()) -> CleanupItem? {
+        guard device.isAvailable, device.state != "Booted", SimulatorDevice.isThrowaway(name: device.name),
+              let data = device.dataPath
+        else { return nil }
+        let folder = data.deletingLastPathComponent()
+        let recent = device.lastUsed.map { now.timeIntervalSince($0) < throwawayInUseWithin } ?? false
+        return CleanupItem(
+            id: "xcode.simulator-throwaway:\(device.udid)",
+            title: device.name,
+            detail: "Throwaway simulator · \(SimulatorDevice.runtimeName(device.runtimeIdentifier))",
+            size: DirectorySize.reclaimableSize(of: folder),
+            safety: recent ? .review : .safe,
+            action: .command(executable: "/usr/bin/xcrun", arguments: ["simctl", "delete", device.udid]),
+            reason: "A throwaway simulator, named \"… tmp …\" by the script or agent that made it for one task."
+                + (recent ? " It was used in the last two days, so that task may still need it." : ""),
+            cost: recent ? "If a task still uses it, it loses its simulator" : "Nothing: it was made for one task",
+            costLevel: recent ? .loseOption : nil,
+            afterCleaning: "Deleted with xcrun simctl delete, apps and data included.",
+            revealURL: folder,
+            blockers: [.simulator],
+            lastUsed: device.lastUsed
+        )
     }
 }
 
@@ -305,7 +357,9 @@ extension XcodeScanner {
     /// The apps installed on a simulator and everything they saved, erased with `xcrun simctl erase`. The simulator
     /// stays. Not offered while it's running, when erasing fails.
     static func simulatorDataItem(_ device: SimulatorDevice, minimumSize: Int64 = simulatorDataMinimumSize) -> CleanupItem? {
-        guard device.isAvailable, device.state != "Booted", let data = device.dataPath else { return nil }
+        guard device.isAvailable, device.state != "Booted", !SimulatorDevice.isThrowaway(name: device.name),
+              let data = device.dataPath
+        else { return nil }
         let size = DirectorySize.reclaimableSize(of: data)
         guard size >= minimumSize else { return nil }
         return CleanupItem(
@@ -336,6 +390,11 @@ struct SimulatorDevice: Sendable {
     /// Its data folder: apps, their containers and settings.
     var dataPath: URL? = nil
     var lastUsed: Date? = nil
+
+    /// "<App> tmp …": a simulator a script or agent made for one task, and deletes when it's done.
+    static func isThrowaway(name: String) -> Bool {
+        name.firstMatch(of: /^\S.* tmp( |$)/) != nil
+    }
 
     /// "com.apple.CoreSimulator.SimRuntime.iOS-27-2" → "iOS 27.2".
     static func runtimeName(_ identifier: String) -> String {
