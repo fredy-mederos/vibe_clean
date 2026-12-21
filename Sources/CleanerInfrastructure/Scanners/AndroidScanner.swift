@@ -309,6 +309,8 @@ public struct AndroidScanner: CleanupScanner {
             ) })
         }
 
+        probes += keptSDKParts(sdk, ndks: ndks, newestNDK: newestNDK)
+
         // Small per version, so older versions are grouped into one item each.
         let compileLevels = ProjectFacts.compileSdkLevels(in: projects).sorted()
         if let probe = Self.olderVersionsProbe(
@@ -345,5 +347,42 @@ public struct AndroidScanner: CleanupScanner {
             afterCleaning: "Download them again from the SDK Manager."
         ) { probes.append(probe) }
         return probes
+    }
+
+    /// What stays in use is listed and kept, so the whole SDK's size is visible: the newest NDK and the emulator.
+    func keptSDKParts(_ sdk: URL, ndks: [URL], newestNDK: String?) -> [ItemProbe] {
+        var probes: [ItemProbe] = []
+        if let newestNDK, let ndk = ndks.first(where: { $0.lastPathComponent == newestNDK }) {
+            probes.append(.one { Self.keptSDKPart(
+                id: "android.ndk.newest", title: "NDK \(newestNDK)", folder: ndk,
+                reason: "The newest NDK installed, which projects with native code build with.",
+                removal: "Remove it in Android Studio → SDK Manager → SDK Tools if no project builds native code."
+            ) })
+        }
+        probes.append(.one { Self.keptSDKPart(
+            id: "android.emulator", title: "Android Emulator", folder: sdk.appendingPathComponent("emulator"),
+            reason: "The emulator program every Android virtual device runs on.",
+            removal: "Remove it in Android Studio → SDK Manager → SDK Tools if you don't use emulators."
+        ) })
+
+        return probes
+    }
+
+    /// A part of the SDK that's in use: listed for its size and kept. The SDK Manager removes it.
+    static func keptSDKPart(id: String, title: String, folder: URL, reason: String, removal: String) -> CleanupItem? {
+        guard FileInfo.exists(folder) else { return nil }
+        return CleanupItem(
+            id: id,
+            title: title,
+            detail: "Kept · in use",
+            size: DirectorySize.reclaimableSize(of: folder),
+            safety: .review,
+            action: .keep,
+            reason: reason,
+            afterCleaning: removal,
+            revealURL: folder,
+            lastUsed: FileInfo.modificationDate(folder),
+            dateKind: .modified
+        )
     }
 }

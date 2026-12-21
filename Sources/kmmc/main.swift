@@ -42,7 +42,8 @@ case "scan":
         projectLocations: locations(),
         largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
         temporaryDirectory: TemporaryFolder.user,
-        keepsSimulatorRuntimes: SettingsStore().load().keepSimulatorRuntimes
+        keepsSimulatorRuntimes: SettingsStore().load().keepSimulatorRuntimes,
+        sharedFolder: ScanContext.usersShared
     )
     print("Project locations: \(context.projectLocations.map { PathFormat.abbreviated($0) }.joined(separator: ", "))\n")
     let start = Date()
@@ -91,6 +92,16 @@ case "scan":
         print()
     }
     print("Safe: \(ByteFormat.standard(totals[.safe] ?? 0)) · Review: \(ByteFormat.standard(totals[.review] ?? 0))")
+    if let disk = try? VolumeSpace().read() {
+        let breakdown = DiskBreakdown(disk: disk, categories: lastSnapshot?.categories ?? [])
+        print("\nThe whole disk (\(ByteFormat.standard(disk.total))):")
+        for (part, bytes) in breakdown.parts {
+            print("   \(ByteFormat.standard(bytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(part.label)")
+        }
+        if disk.purgeable > 0 {
+            print("   (Free includes \(ByteFormat.standard(disk.purgeable)) macOS frees by itself when it needs room)")
+        }
+    }
 
 case "history":
     let history = HistoryStore().load()
@@ -196,7 +207,7 @@ case "digest":
         history = HistoryStore().load()
         let context = ScanContext(
             home: home, projectLocations: locations(), largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
-            temporaryDirectory: TemporaryFolder.user
+            temporaryDirectory: TemporaryFolder.user, sharedFolder: ScanContext.usersShared
         )
         for await snapshot in Scanners.engine.run(context: context) { categories = snapshot.categories }
     }

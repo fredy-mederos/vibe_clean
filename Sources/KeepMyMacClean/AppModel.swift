@@ -207,7 +207,8 @@ final class AppModel {
             projectLocations: projectLocations,
             largeFileMinimumSize: settings.largeFileThresholdBytes,
             temporaryDirectory: dependencies.temporaryDirectory,
-            keepsSimulatorRuntimes: settings.keepSimulatorRuntimes
+            keepsSimulatorRuntimes: settings.keepSimulatorRuntimes,
+            sharedFolder: ScanContext.usersShared
         )
     }
 

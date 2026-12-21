@@ -34,6 +34,14 @@ public enum CleanupAction: Sendable, Hashable, Codable {
         if case .removeWorktree = self { return true }
         return false
     }
+
+    /// The files or folders it deletes or moves to the Trash. Empty for commands, worktrees and kept items.
+    public var paths: [URL] {
+        switch self {
+        case .removePaths(let urls), .moveToTrash(let urls): urls
+        case .command, .removeWorktree, .keep: []
+        }
+    }
 }
 
 /// What cleaning an item costs you, from cheapest to most serious.

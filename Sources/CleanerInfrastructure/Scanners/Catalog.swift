@@ -7,8 +7,11 @@ public enum Scanners {
     public static let all: [any CleanupScanner] = [
         ProjectsScanner(),
         WorktreesScanner(),
+        IgnoredFilesScanner(),
         XcodeScanner(),
         AndroidScanner(),
+        ToolchainsScanner(),
+        EnginesScanner(),
         PackageCachesScanner(),
         IDEScanner(),
         BrowserCachesScanner(),
@@ -16,6 +19,7 @@ public enum Scanners {
         DockerScanner(),
         TempFilesScanner(),
         LargeFilesScanner(),
+        SystemScanner(),
     ]
 
     /// The engine with every scanner, finding projects on the disk.

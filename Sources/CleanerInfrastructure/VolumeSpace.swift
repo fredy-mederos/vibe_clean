@@ -17,8 +17,10 @@ public struct VolumeSpace: DiskSpaceReading {
             .volumeAvailableCapacityKey,
         ])
         let total = Int64(values.volumeTotalCapacity ?? 0)
+        let free = Int64(values.volumeAvailableCapacity ?? 0)
         var available = values.volumeAvailableCapacityForImportantUsage ?? 0
-        if available <= 0 { available = Int64(values.volumeAvailableCapacity ?? 0) }
-        return DiskSpace(total: total, available: available)
+        if available <= 0 { available = free }
+        // Finder counts what macOS can free on demand as available; the plain free space doesn't.
+        return DiskSpace(total: total, available: available, purgeable: max(available - free, 0))
     }
 }

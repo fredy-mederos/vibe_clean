@@ -16,6 +16,8 @@ public struct ScanContext: Sendable {
     public var temporaryDirectory: URL?
     /// Simulator runtimes are listed for their size but never offered (Settings can allow deleting them).
     public var keepsSimulatorRuntimes: Bool
+    /// The folder every user shares, `/Users/Shared`, where game engines install. Nil skips it, as in tests.
+    public var sharedFolder: URL?
 
     public init(
         home: URL,
@@ -24,7 +26,8 @@ public struct ScanContext: Sendable {
         runsSystemCommands: Bool = true,
         largeFileMinimumSize: Int64 = 500_000_000,
         temporaryDirectory: URL? = nil,
-        keepsSimulatorRuntimes: Bool = true
+        keepsSimulatorRuntimes: Bool = true,
+        sharedFolder: URL? = nil
     ) {
         self.home = home
         self.projectLocations = projectLocations
@@ -33,7 +36,11 @@ public struct ScanContext: Sendable {
         self.largeFileMinimumSize = largeFileMinimumSize
         self.temporaryDirectory = temporaryDirectory
         self.keepsSimulatorRuntimes = keepsSimulatorRuntimes
+        self.sharedFolder = sharedFolder
     }
+
+    /// Where `sharedFolder` is on a Mac.
+    public static let usersShared = URL(fileURLWithPath: "/Users/Shared", isDirectory: true)
 
     /// A path inside the home folder.
     public func path(_ relative: String) -> URL {
@@ -146,11 +153,10 @@ public struct ScanEngine: Sendable {
                 var itemsByScanner = Array(repeating: [CleanupItem](), count: scanners.count)
                 var pending = work.count
                 func snapshot() -> ScanSnapshot {
-                    let categories = scanners.indices.compactMap { index -> CleanupCategory? in
-                        let category = ScanEngine.category(for: scanners[index], items: itemsByScanner[index])
-                        return category.items.isEmpty ? nil : category
+                    let categories = scanners.indices.map { index in
+                        ScanEngine.category(for: scanners[index], items: itemsByScanner[index])
                     }
-                    return ScanSnapshot(categories: categories, pending: pending)
+                    return ScanSnapshot(categories: ScanEngine.withoutNestedItems(categories).filter { !$0.items.isEmpty }, pending: pending)
                 }
                 continuation.yield(snapshot())
 
@@ -183,6 +189,38 @@ public struct ScanEngine: Sendable {
         let longest = lists.map(\.1.count).max() ?? 0
         return (0..<longest).flatMap { depth in
             lists.compactMap { index, probes in depth < probes.count ? (index, probes[depth]) : nil }
+        }
+    }
+
+    /// Drops an item whose files all lie inside what an item of another category deletes or trashes, so nothing is
+    /// listed or counted twice: a big video inside a render folder git ignores, for example. The first category
+    /// keeps a path both list as it is.
+    public static func withoutNestedItems(_ categories: [CleanupCategory]) -> [CleanupCategory] {
+        var owners: [String: String] = [:]
+        for category in categories {
+            for item in category.items {
+                for url in item.action.paths where owners[url.standardizedFileURL.path] == nil {
+                    owners[url.standardizedFileURL.path] = category.id
+                }
+            }
+        }
+        func isInsideAnother(_ url: URL, category: String) -> Bool {
+            let path = url.standardizedFileURL.path
+            if let owner = owners[path], owner != category { return true }
+            var parent = (path as NSString).deletingLastPathComponent
+            while parent.count > 1 {
+                if let owner = owners[parent], owner != category { return true }
+                parent = (parent as NSString).deletingLastPathComponent
+            }
+            return false
+        }
+        return categories.map { category in
+            var category = category
+            category.items.removeAll { item in
+                let paths = item.action.paths
+                return !paths.isEmpty && paths.allSatisfy { isInsideAnother($0, category: category.id) }
+            }
+            return category
         }
     }
 

@@ -50,6 +50,9 @@ extension CleanupCategory {
         case "ai": .mint
         case "temp": .red
         case "files": .teal
+        case "ignored": .yellow
+        case "toolchains": .brown
+        case "engines": .indigo
         default: .gray
         }
     }
