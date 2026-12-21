@@ -53,6 +53,9 @@ struct PopoverView: View {
                     ForEach(categories) { category in
                         CategoryCard(category: category)
                     }
+                    if model.filter == nil, !model.isScanning, let breakdown = model.breakdown {
+                        DiskBreakdownCard(breakdown: breakdown)
+                    }
                 }
                 .padding(.horizontal, 10)
                 .padding(.bottom, 10)

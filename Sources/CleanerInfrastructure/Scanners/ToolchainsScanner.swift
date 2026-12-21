@@ -115,7 +115,7 @@ enum KotlinVersions {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if let match = trimmed.firstMatch(of: /^kotlin\s*=\s*"([0-9][0-9A-Za-z.\-]*)"/) {
                 versions.insert(String(match.1))
-            } else if trimmed.contains("kotlin"), let match = trimmed.firstMatch(of: /kotlin[^"]*"?\)?\s*version\s*"([0-9][0-9A-Za-z.\-]*)"/) {
+            } else if let match = trimmed.firstMatch(of: /kotlin.*\bversion\s*"([0-9][0-9A-Za-z.\-]*)"/) {
                 versions.insert(String(match.1))
             }
         }

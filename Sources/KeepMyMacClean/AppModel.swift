@@ -305,6 +305,11 @@ final class AppModel {
     var selectedItems: [CleanupItem] { allItems.filter { selection.contains($0.id) && canSelect($0) } }
     var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
 
+    /// Where the used space goes, adding up to what Finder shows. Nil until the disk was read.
+    var breakdown: DiskBreakdown? {
+        disk.map { DiskBreakdown(disk: $0, categories: categories) }
+    }
+
     /// Categories as shown, after applying the filter. Kept items show only without a filter.
     var visibleCategories: [CleanupCategory] {
         guard let filter else { return categories }

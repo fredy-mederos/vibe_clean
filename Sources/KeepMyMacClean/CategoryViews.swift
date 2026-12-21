@@ -38,9 +38,12 @@ struct CategoryCard: View {
                     .foregroundStyle(Palette.secondaryText)
                 }
                 Spacer(minLength: 6)
-                Text(ByteFormat.standard(category.totalSize))
+                // A category with only kept items shows what they take, dimmed: nothing in it is cleaned.
+                let showsKept = category.totalSize == 0 && category.keptSize > 0
+                Text(ByteFormat.standard(showsKept ? category.keptSize : category.totalSize))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .monospacedDigit()
+                    .foregroundStyle(showsKept ? Palette.secondaryText : Color.primary)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.tertiary)

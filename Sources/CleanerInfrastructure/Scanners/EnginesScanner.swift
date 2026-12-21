@@ -16,7 +16,7 @@ public struct EnginesScanner: CleanupScanner {
     static let godot = Blocker(name: "Godot", bundleIDs: ["org.godotengine.godot"])
 
     public func probes(in context: ScanContext) -> [ItemProbe] {
-        let projects = EngineProjects.find(in: context.projectLocations)
+        let projects = EngineProjects.find(in: EngineProjects.searchRoots(context.projectLocations, home: context.home))
         var probes: [ItemProbe] = []
         if let shared = context.sharedFolder {
             for install in FileInfo.subdirectories(of: shared.appendingPathComponent("Epic Games"))
@@ -174,7 +174,7 @@ struct EngineProjects: Sendable {
             if names.contains("project.godot"),
                let text = try? String(contentsOf: folder.appendingPathComponent("project.godot"), encoding: .utf8),
                let version = godotVersion(inProjectFile: text) {
-                found.godot.append(Project(name: folder.lastPathComponent, version: version))
+                found.godot.append(Project(name: godotName(inProjectFile: text) ?? folder.lastPathComponent, version: version))
             }
             if let text = try? String(contentsOf: folder.appendingPathComponent("ProjectSettings/ProjectVersion.txt"), encoding: .utf8),
                let line = text.split(separator: "\n").first(where: { $0.hasPrefix("m_EditorVersion:") }) {
@@ -189,6 +189,27 @@ struct EngineProjects: Sendable {
             }
         }
         return found
+    }
+
+    /// The project locations and the folders they're in: a game project often sits beside them (an Unreal project
+    /// has none of the files that mark a project). Your home folder itself isn't walked.
+    static func searchRoots(_ locations: [URL], home: URL) -> [URL] {
+        let homePath = home.standardizedFileURL.path
+        var roots: [URL] = []
+        var seen = Set<String>()
+        for url in locations + locations.map({ $0.deletingLastPathComponent() }) {
+            let path = url.standardizedFileURL.path
+            guard path != homePath, path.hasPrefix(homePath + "/"), seen.insert(path).inserted else { continue }
+            roots.append(url.standardizedFileURL)
+        }
+        return roots
+    }
+
+    /// `config/name="Muda"` → "Muda".
+    static func godotName(inProjectFile text: String) -> String? {
+        guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix("config/name=") }) else { return nil }
+        let name = line.dropFirst("config/name=".count).trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+        return name.isEmpty ? nil : name
     }
 
     /// `config/features=PackedStringArray("4.8", "Forward Plus")` → "4.8".
