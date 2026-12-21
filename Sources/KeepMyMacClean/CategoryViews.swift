@@ -16,6 +16,9 @@ struct CategoryCard: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 CheckBox(state: model.selectionState(of: category)) { model.toggle(category) }
+                    // Nothing in a category of kept items can be selected: the box keeps its place, unseen.
+                    .opacity(category.cleanableItems.isEmpty ? 0 : 1)
+                    .disabled(category.cleanableItems.isEmpty)
                 SymbolTile(symbol: category.symbol, tint: category.tint)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(category.title)

@@ -117,7 +117,7 @@ public struct EnginesScanner: CleanupScanner {
         let users = projects.godot.filter { version == $0.version || version.hasPrefix($0.version + ".") }.map(\.name)
         return CleanupItem.folders(
             id: "engines.godot.templates:\(templates.lastPathComponent)",
-            title: "Godot \(templates.lastPathComponent) export templates",
+            title: "Godot \(version) export templates",
             detail: users.isEmpty ? "No project in your folders uses Godot \(version)" : "Used by \(Self.list(users))",
             urls: [templates],
             safety: .review,

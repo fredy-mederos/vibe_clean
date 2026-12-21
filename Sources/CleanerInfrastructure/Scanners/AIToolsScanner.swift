@@ -2,9 +2,10 @@ import CleanerApplication
 import CleanerDomain
 import Foundation
 
-/// Conversations that AI coding tools save so you can resume them. Only old ones are offered, for review: they're
-/// your history, but the tools don't need them to work. Their settings, memory and the desktop apps' data are
-/// never touched.
+/// Conversations that AI coding tools save so you can resume them. Old ones and big recent ones are offered, for
+/// review: they're your history, but the tools don't need them to work; the rest of the recent ones are listed and
+/// kept. The Claude app's own data is listed and kept too. Their settings, memory and the apps' data are never
+/// touched.
 public struct AIToolsScanner: CleanupScanner {
     public let categoryID = "ai"
     public let title = "AI coding tools"

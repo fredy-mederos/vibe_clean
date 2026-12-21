@@ -9,7 +9,15 @@
 A small menu bar app that shows how much disk space is left, how fast it's shrinking, and lets
 you pick developer junk to clean: Xcode DerivedData, Gradle caches, project `build/` and
 `node_modules/` folders, git worktrees, throwaway simulators and emulators, old IDE versions, package manager
-caches, Docker data, plus your own large files and forgotten downloads.
+caches, Docker data, plus your own large files and forgotten downloads. It also finds the big folders git ignores in
+your projects (renders, exports, drafts), Kotlin/Native and other toolchains, and game engines' export templates
+and caches.
+
+To make the numbers add up to what Finder shows, it lists what it can't clean too, kept and dimmed: game engines
+(an Unreal Engine install is tens of gigabytes in `/Users/Shared`), the Claude app's data, recent AI conversations,
+the Android SDK parts in use, macOS and what it downloaded, and your apps. The whole disk card at the end of the list
+splits the used space into what Vibe Clean can clean, what it only lists, macOS and apps, and everything else
+(your own files, Photos, Mail and folders macOS doesn't let apps read), with a button to System Settings → Storage.
 
 Cleaning is always manual: nothing is deleted until you select it and confirm.
 
