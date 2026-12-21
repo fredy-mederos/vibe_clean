@@ -75,8 +75,8 @@ open -n "dist/Vibe Clean.app" --args -UpdateRepository fredy-mederos/devwispr -O
 Releases are made with `fl-dmg`, from the author's private toolset, configured by the `mac` section of
 `.fredylabs.json`. It builds the app for Apple silicon and Intel with `scripts/build-app.sh`, signs it with a
 Developer ID (with the hardened runtime), packs it into `dist/VibeClean.dmg`, has Apple notarize it, staples the
-ticket, tags the commit with the version and publishes the GitHub release. The `release-vibe-clean` skill (`skills/`, linked for Claude
-Code and Codex) walks through it. Installed copies find a release within a day.
+ticket, tags the commit with the version and publishes the GitHub release. The `release-vibe-clean` skill
+(`skills/`, linked for Claude Code and Codex) walks through it. Installed copies find a release within a day.
 
 Without the toolset, the same disk image by hand:
 
