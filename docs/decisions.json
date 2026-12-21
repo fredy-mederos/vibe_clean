@@ -1,0 +1,327 @@
+{
+  "schema": "fl-decisions/1",
+  "project": {
+    "name": "Vibe Clean",
+    "repo": "fredy-mederos/vibe_clean",
+    "branch": "main",
+    "summary": "A menu bar app that shows where a developer's Mac disk goes and cleans build folders, caches, simulators and worktrees, by hand and item by item.",
+    "links": [
+      {
+        "title": "Releases",
+        "url": "https://github.com/fredy-mederos/vibe_clean/releases",
+        "kind": "web"
+      },
+      {
+        "title": "README",
+        "url": "README.md",
+        "kind": "doc"
+      }
+    ]
+  },
+  "decisions": [
+    {
+      "id": "native-menu-bar",
+      "title": "A native SwiftUI menu bar app",
+      "date": "2026-10-04",
+      "status": "adopted",
+      "area": "platform",
+      "summary": "Vibe Clean (then KeepMyMacClean) lives in the menu bar: free space at a glance, a low-space alert, and a list of developer junk to clean.",
+      "why": "A Mac-only utility needs no shared core or web lab: Swift packages per layer (house rules, an app only ever on one platform).",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-04",
+          "status": "adopted",
+          "note": "Phase 1: menu bar app, scanners, cleaner.",
+          "commit": "d332f71"
+        }
+      ]
+    },
+    {
+      "id": "manual-per-item",
+      "title": "Cleaning is always manual and per item",
+      "date": "2026-10-04",
+      "status": "adopted",
+      "area": "safety",
+      "summary": "Nothing is deleted on its own: you pick each item, see what it costs, and confirm. Items are Safe or Review.",
+      "why": "Deleting the wrong folder on a developer's Mac costs more than the space it frees.",
+      "from": [
+        "native-menu-bar"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-04",
+          "status": "adopted",
+          "note": "With a confirm step and safe/review classification.",
+          "commit": "d332f71"
+        },
+        {
+          "date": "2026-10-04",
+          "status": "adopted",
+          "note": "Show what cleaning each item costs.",
+          "commit": "27e6f1d"
+        }
+      ]
+    },
+    {
+      "id": "gitignored-only",
+      "title": "Project folders only when git ignores them",
+      "date": "2026-10-04",
+      "status": "adopted",
+      "area": "safety",
+      "summary": "A project folder is offered only when it matches a known build-folder rule and git ignores it, with nothing tracked inside; projects outside git are Review.",
+      "why": "Git only takes folders off the list, never adds them, so ignored app data (.env, uploads, worktrees) is never offered.",
+      "from": [
+        "manual-per-item"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-04",
+          "status": "adopted",
+          "note": "Known build folders that git ignores.",
+          "commit": "599af42"
+        }
+      ]
+    },
+    {
+      "id": "github-dmg-releases",
+      "title": "Signed, notarized DMGs on GitHub, with an in-app update check",
+      "date": "2026-10-10",
+      "status": "adopted",
+      "area": "distribution",
+      "summary": "Releases are GitHub releases with a Developer ID signed, notarized DMG; the app asks GitHub for the latest release at launch and once a day.",
+      "why": "Free and open on GitHub, with no store in between; UpdateCheck.swift is the same file in Vibe GitTree and Vibe Notepad.",
+      "from": [
+        "native-menu-bar"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-10",
+          "status": "adopted",
+          "note": "Update check and release scripts.",
+          "commit": "92b98f7"
+        }
+      ],
+      "tags": [
+        "release"
+      ]
+    },
+    {
+      "id": "rename-vibe-clean",
+      "title": "Renamed to Vibe Clean",
+      "date": "2026-10-10",
+      "status": "adopted",
+      "area": "brand",
+      "summary": "The app, repository and DMG became Vibe Clean (VibeClean.dmg); the bundle id, data folder, KeepMyMacClean target and kmmc command keep the old name.",
+      "why": "One family name with the other Vibe apps; GitHub's redirect keeps copies from before the rename updating.",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-10",
+          "status": "adopted",
+          "note": "Renamed in 1.2.0.",
+          "commit": "699ef09"
+        }
+      ]
+    },
+    {
+      "id": "open-source-mit",
+      "title": "Open source under MIT",
+      "date": "2026-10-10",
+      "status": "adopted",
+      "area": "project",
+      "summary": "The repository is public with an MIT license.",
+      "why": "",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-10",
+          "status": "adopted",
+          "commit": "c346673"
+        }
+      ]
+    },
+    {
+      "id": "keep-sim-runtimes",
+      "title": "Keep simulator runtimes; delete throwaway simulators whole",
+      "date": "2026-12-13",
+      "status": "adopted",
+      "area": "scope",
+      "summary": "Simulator runtimes are never offered (Settings, on by default); throwaway simulators and stopped two-day-old throwaway Android emulators are Safe as a whole.",
+      "why": "A runtime takes long to download again and every project needs it; throwaway devices are made to be thrown away (house rules › Disk).",
+      "from": [
+        "manual-per-item"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "note": "Runtimes kept, throwaway simulators whole.",
+          "commit": "f87f6e7"
+        },
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "note": "Throwaway emulators too.",
+          "commit": "a60227c"
+        }
+      ]
+    },
+    {
+      "id": "every-worktree",
+      "title": "List every worktree, remove unmerged ones only when their commits stay on a branch",
+      "date": "2026-12-13",
+      "status": "adopted",
+      "area": "scope",
+      "summary": "Every git worktree is listed with what it takes; an unmerged one can be removed only when its commits are still on a branch.",
+      "why": "With one worktree per task and many agents at once, worktrees pile up on the Mac (house rules › Worktrees).",
+      "from": [
+        "gitignored-only"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "commit": "cb5133e"
+        }
+      ]
+    },
+    {
+      "id": "saved-scan",
+      "title": "Show the last scan at launch",
+      "date": "2026-12-13",
+      "status": "adopted",
+      "area": "ux",
+      "summary": "The window opens with the last scan, dimmed until this scan measures each item again.",
+      "why": "A full scan takes a while; the last numbers are useful at once.",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "commit": "f7ca7f9"
+        }
+      ]
+    },
+    {
+      "id": "clean-architecture",
+      "title": "Domain, application and infrastructure packages, checked by fl-check",
+      "date": "2026-12-13",
+      "status": "adopted",
+      "area": "architecture",
+      "summary": "CleanerCore split into CleanerDomain, CleanerApplication and CleanerInfrastructure; only the app's composition root names the adapters. fl-check checks the layers and the shape baseline in make test.",
+      "why": "House rule: Clean Architecture, measured, not claimed.",
+      "from": [
+        "native-menu-bar"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "note": "fl-check, .fredylabs.json and the baseline.",
+          "commit": "bf08277"
+        },
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "note": "The split.",
+          "commit": "9597821"
+        }
+      ]
+    },
+    {
+      "id": "whole-disk-card",
+      "title": "Show where the whole disk goes",
+      "date": "2026-12-21",
+      "status": "adopted",
+      "area": "scope",
+      "summary": "New categories (ignored project folders, toolchains, game engines, the Claude app's data, macOS and apps) and a card that splits the used space and adds up to Finder.",
+      "why": "The used space the scan didn't explain on Fredy's new Mac; the card says what Vibe Clean can clean, what it only lists, and the rest.",
+      "from": [
+        "every-worktree"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-21",
+          "status": "adopted",
+          "note": "Released in 1.6.0.",
+          "commit": "9dd01c7"
+        }
+      ]
+    },
+    {
+      "id": "own-release-scripts",
+      "title": "The app's own release scripts and skill",
+      "date": "2026-10-10",
+      "status": "superseded",
+      "area": "distribution",
+      "summary": "scripts/create_dmg.sh, notarize_dmg.sh, release.sh, release-notes.sh and the release-vibe-clean skill built, notarized and published each release.",
+      "why": "The same scripts were copied into six Mac apps; replaced by the toolset's fl-dmg.",
+      "from": [
+        "github-dmg-releases"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-10-10",
+          "status": "adopted",
+          "commit": "92b98f7"
+        },
+        {
+          "date": "2026-12-13",
+          "status": "adopted",
+          "note": "Notarize with the App Store Connect key too.",
+          "commit": "1de0193"
+        },
+        {
+          "date": "2026-12-21",
+          "status": "superseded",
+          "note": "Replaced by fl-dmg."
+        }
+      ],
+      "tags": [
+        "release"
+      ]
+    },
+    {
+      "id": "fl-dmg-release",
+      "title": "Release with the toolset's fl-dmg, tags v<X.Y.Z>",
+      "date": "2026-12-21",
+      "status": "adopted",
+      "area": "distribution",
+      "summary": "The mac section of .fredylabs.json drives fl-dmg: the app's build-app.sh makes the .app, fl-dmg signs, notarizes with the App Store Connect key, tags v<X.Y.Z> and publishes the GitHub release; Sonnet writes What's changed.",
+      "why": "One copy for every Mac app (Fredy: show the toolset how to release DMGs). The tag stays v<X.Y.Z>, not mac-v: installed copies read the tag as their new version.",
+      "from": [
+        "own-release-scripts"
+      ],
+      "links": [
+        {
+          "title": "fl-dmg in the toolset (docs/project-config.mac.md)",
+          "url": "https://github.com/fredy-mederos/fredylabs-toolset/blob/main/docs/project-config.mac.md",
+          "kind": "doc"
+        }
+      ],
+      "history": [
+        {
+          "date": "2026-12-21",
+          "status": "adopted",
+          "note": "First app on fl-dmg."
+        }
+      ],
+      "tags": [
+        "release"
+      ]
+    }
+  ]
+}

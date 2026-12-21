@@ -2,5 +2,16 @@
   "name": "Vibe Clean",
   "check": {
     "mac": { "root": ".", "package": "." }
+  },
+  "mac": {
+    "repo": "fredy-mederos/vibe_clean",
+    "buildCommand": "CONFIG=release ARCHS=\"arm64 x86_64\" scripts/build-app.sh",
+    "app": "dist/Vibe Clean.app",
+    "dmg": "dist/VibeClean.dmg",
+    "infoPlist": "Resources/Info.plist",
+    "checkCommand": "make test",
+    "signIdentity": "Developer ID Application: Fredy Mederos Leon (R72WZKM2MR)",
+    "icon": "Resources/AppIcon-1024.png",
+    "notesIntro": "Download **VibeClean.dmg** below, open it and drag Vibe Clean into Applications. It lives in the menu bar and tells you when a new version is out (Check for Updates, at the bottom of its window)."
   }
 }

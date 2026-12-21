@@ -72,17 +72,20 @@ open -n "dist/Vibe Clean.app" --args -UpdateRepository fredy-mederos/devwispr -O
 
 ## Releasing
 
-`scripts/release.sh` builds the app for Apple silicon and Intel, signs it with a Developer ID (with the hardened
-runtime), packs it into `dist/VibeClean.dmg`, has Apple notarize it and staples the ticket:
+Releases are made with `fl-dmg`, from the author's private toolset, configured by the `mac` section of
+`.fredylabs.json`. It builds the app for Apple silicon and Intel with `scripts/build-app.sh`, signs it with a
+Developer ID (with the hardened runtime), packs it into `dist/VibeClean.dmg`, has Apple notarize it, staples the
+ticket, tags the commit with the version and publishes the GitHub release. The `release-vibe-clean` skill (`skills/`, linked for Claude
+Code and Codex) walks through it. Installed copies find a release within a day.
+
+Without the toolset, the same disk image by hand:
 
 ```bash
-APP_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
-  NOTARY_KEYCHAIN_PROFILE=<profile> scripts/release.sh
+CONFIG=release ARCHS="arm64 x86_64" scripts/build-app.sh
+codesign --force --options runtime --timestamp --sign "Developer ID Application: Your Name (TEAMID)" "dist/Vibe Clean.app"
+mkdir -p dist/dmg && cp -R "dist/Vibe Clean.app" dist/dmg/ && ln -s /Applications dist/dmg/Applications
+hdiutil create -volname "Vibe Clean" -srcfolder dist/dmg -format UDZO dist/VibeClean.dmg
 ```
-
-The `release-vibe-clean` skill (`skills/`, linked for Claude Code and Codex) runs a whole release: it picks and
-confirms the version, builds the disk image, tags `vX.Y.Z` and publishes the GitHub release with notes from
-`scripts/release-notes.sh`. Installed copies find it within a day.
 
 On first launch the app walks your home folder for projects and remembers their parent folders
 (`~/Documents/projects`, `~/AndroidStudioProjects`...). Edit them in Settings. macOS asks once for

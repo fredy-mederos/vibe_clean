@@ -20,6 +20,6 @@ captures/
 local.properties
 public/
 
-# What a release build makes (scripts/create_dmg.sh), and an example name of a throwaway Android emulator.
+# What a release build makes (fl-dmg, mac.dmg in .fredylabs.json), and an example name of a throwaway Android emulator.
 dist/VibeClean.dmg
 App_tmp_phone

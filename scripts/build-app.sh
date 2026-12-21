@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 CONFIG="${CONFIG:-release}"
 APP="dist/Vibe Clean.app"
-# ARCHS="arm64 x86_64" builds a universal app (scripts/create_dmg.sh does, for releases); by default, for this Mac.
+# ARCHS="arm64 x86_64" builds a universal app (the release build in .fredylabs.json does); by default, for this Mac.
 BUILD_ARGS=(-c "$CONFIG")
 for arch in ${ARCHS:-}; do BUILD_ARGS+=(--arch "$arch"); done
 
