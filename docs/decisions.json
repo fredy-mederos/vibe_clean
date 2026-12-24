@@ -329,7 +329,7 @@
       "date": "2026-12-24",
       "status": "adopted",
       "area": "platform",
-      "summary": "Photos, Mail, Messages, the apps' data and the Trash get their own category. Vibe Clean Measure, a helper in Contents/Helpers, is the only piece given Full Disk Access; its sandbox (temporary-exception read-only on /) lets it read everything and write nowhere. launchd starts it for each scan; Vibe Clean reads its answer from the job's stdout.",
+      "summary": "Photos, Mail, Messages, the apps' data and the Trash get their own category. Vibe Clean Measure, a helper in Contents/Helpers, is the only piece given Full Disk Access; its sandbox (temporary-exception read-only on /) lets it read everything and write nowhere. launchd starts it for each scan; Vibe Clean reads its answer from the job's stdout. It runs from a copy in Application Support: nested in Vibe Clean.app, macOS judged it as Vibe Clean and it read nothing even with the permission.",
       "why": "Fredy wants to read the whole disk but write only where Vibe Clean cleans, and macOS has no read-only Full Disk Access. Tried on his Mac: with the permission, launched by launchd it read 49 GB of Photos and Mail and still couldn't write in ~/Proyectos; launched by Vibe Clean (or a shell) macOS judged the parent's permission and it read nothing. Without the permission nothing private is opened: opening a Photos library makes macOS wait for an answer and the scan stalled. The helper is always signed with the Developer ID: an ad hoc signature changes each build and the sandbox's container then waits for a prompt at launch.",
       "from": [
         "whole-disk-card"

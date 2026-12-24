@@ -24,14 +24,16 @@ public struct LocalFolderMeasurer: FolderMeasuring {
     }
 }
 
-/// Whether macOS gave this process Full Disk Access. Reading the privacy database is refused without it, and
-/// macOS never asks about it, so checking it never shows a prompt.
+/// Whether macOS gave this process Full Disk Access: it can read Safari's folder or the privacy database, which every
+/// Mac has and which macOS refuses without it, never asking. So checking never shows a prompt. (The helper's sandbox
+/// keeps it out of the privacy database even with the permission; Safari's folder it can read.)
 public enum FullDiskAccess {
     public static var isGranted: Bool {
         // The real home: in the helper's sandbox the home folder is its container.
-        guard let home = getpwuid(getuid())?.pointee.pw_dir else { return false }
-        let database = String(cString: home) + "/Library/Application Support/com.apple.TCC/TCC.db"
-        let file = open(database, O_RDONLY)
+        guard let pointer = getpwuid(getuid())?.pointee.pw_dir else { return false }
+        let home = String(cString: pointer)
+        if (try? FileManager.default.contentsOfDirectory(atPath: home + "/Library/Safari")) != nil { return true }
+        let file = open(home + "/Library/Application Support/com.apple.TCC/TCC.db", O_RDONLY)
         guard file >= 0 else { return false }
         close(file)
         return true
@@ -112,5 +114,35 @@ public struct HelperFolderMeasurer: FolderMeasuring {
             Thread.sleep(forTimeInterval: 0.3)
         }
         return nil
+    }
+}
+
+/// Where Vibe Clean Measure runs from: a copy outside Vibe Clean, in its Application Support folder. macOS judges a
+/// helper nested inside an app by the app around it, so the copy inside Vibe Clean never had its own permission
+/// (tried, 2026-12-24); a copy on its own has, and keeps it across updates because the permission follows the
+/// Developer ID signature, not the file.
+public enum MeasureHelperInstall {
+    public static let name = "Vibe Clean Measure.app"
+
+    /// Copies the helper the app carries to `folder`, again when its build differs. Returns the copy, or nil when
+    /// the app carries none.
+    public static func ensure(bundled: URL, in folder: URL) -> URL? {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: bundled.path) else { return nil }
+        let copy = folder.appendingPathComponent(name)
+        if build(of: copy) == build(of: bundled), build(of: copy) != nil { return copy }
+        try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? fileManager.removeItem(at: copy)
+        do {
+            try fileManager.copyItem(at: bundled, to: copy)
+            return copy
+        } catch {
+            return nil
+        }
+    }
+
+    static func build(of app: URL) -> String? {
+        guard let info = FileInfo.plist(at: app.appendingPathComponent("Contents/Info.plist")) else { return nil }
+        return info["CFBundleVersion"] as? String
     }
 }

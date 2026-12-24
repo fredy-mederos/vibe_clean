@@ -181,3 +181,33 @@ import Testing
         #expect(sizes.count == 1)
     }
 }
+
+/// The helper runs from a copy of its own, outside the app, so macOS judges its permission and not the app's.
+@Suite struct MeasureHelperInstallTests {
+    func helper(in home: TestHome, at path: String, build: String) throws -> URL {
+        let app = home.path(path)
+        let info: [String: Any] = ["CFBundleVersion": build, "CFBundleIdentifier": "x"]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try home.file("\(path)/Contents/Info.plist", contents: String(decoding: data, as: UTF8.self))
+        try home.file("\(path)/Contents/MacOS/VibeCleanMeasure", contents: "build \(build)")
+        return app
+    }
+
+    @Test func theHelperIsCopiedOutAndReplacedWhenItsBuildChanges() throws {
+        let home = try TestHome()
+        let support = home.path("Support")
+        let bundled = try helper(in: home, at: "App.app/Contents/Helpers/Vibe Clean Measure.app", build: "50")
+        let copy = try #require(MeasureHelperInstall.ensure(bundled: bundled, in: support))
+        #expect(copy.standardizedFileURL.path == support.appendingPathComponent("Vibe Clean Measure.app").standardizedFileURL.path)
+        #expect(MeasureHelperInstall.build(of: copy) == "50")
+        _ = try helper(in: home, at: "App.app/Contents/Helpers/Vibe Clean Measure.app", build: "51")
+        _ = MeasureHelperInstall.ensure(bundled: bundled, in: support)
+        #expect(MeasureHelperInstall.build(of: copy) == "51")
+        #expect(try String(contentsOf: copy.appendingPathComponent("Contents/MacOS/VibeCleanMeasure"), encoding: .utf8) == "build 51")
+    }
+
+    @Test func anAppWithoutTheHelperHasNone() throws {
+        let home = try TestHome()
+        #expect(MeasureHelperInstall.ensure(bundled: home.path("nowhere.app"), in: home.path("Support")) == nil)
+    }
+}

@@ -19,7 +19,7 @@ struct AppDependencies {
     var temporaryPaths: [String]
     /// Where the app keeps its files (`~/Library/Application Support/KeepMyMacClean`).
     var supportFolder: URL
-    /// "Vibe Clean Measure", the read-only helper inside the app that you give Full Disk Access. Nil when the app
-    /// runs without one, as with `swift run`.
+    /// "Vibe Clean Measure", the read-only helper you give Full Disk Access: the app's copy of it in `supportFolder`.
+    /// Nil when the app runs without one, as with `swift run`.
     var measureHelper: URL? = nil
 }

@@ -25,7 +25,9 @@ its worktrees and build folders.
 Photos, Mail and other apps' data are private on macOS. Vibe Clean measures them with **Vibe Clean Measure**, a
 helper inside the app that you give Full Disk Access (the Allow… button under that category). The helper is
 sandboxed to read the whole disk and write nowhere, so the permission can't change or delete anything; Vibe Clean
-itself never gets it. launchd starts the helper, so macOS checks the helper's permission rather than Vibe Clean's.
+itself never gets it. Vibe Clean runs its own copy of the helper from `~/Library/Application Support/KeepMyMacClean`
+and launchd starts it, so macOS checks the helper's permission rather than Vibe Clean's (inside the app, macOS
+judges it as Vibe Clean). The permission follows the Developer ID signature, so it stays across updates.
 Without it, those lines say they can't be measured instead of guessing.
 
 Cleaning is always manual: nothing is deleted until you select it and confirm.

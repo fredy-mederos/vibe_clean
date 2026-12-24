@@ -10,8 +10,11 @@ extension AppDependencies {
     static var live: AppDependencies {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let temporaryDirectory = TemporaryFolder.user
-        let helper = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/Vibe Clean Measure.app")
-        let measureHelper = FileManager.default.fileExists(atPath: helper.path) ? helper : nil
+        let supportFolder = SettingsStore.defaultURL.deletingLastPathComponent()
+        let measureHelper = MeasureHelperInstall.ensure(
+            bundled: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/\(MeasureHelperInstall.name)"),
+            in: supportFolder
+        )
         return AppDependencies(
             engine: Scanners.engine(measureHelper: measureHelper),
             settings: SettingsStore(),
@@ -23,7 +26,7 @@ extension AppDependencies {
             home: home,
             temporaryDirectory: temporaryDirectory,
             temporaryPaths: TemporaryFolder.userPaths,
-            supportFolder: SettingsStore.defaultURL.deletingLastPathComponent(),
+            supportFolder: supportFolder,
             measureHelper: measureHelper
         )
     }
