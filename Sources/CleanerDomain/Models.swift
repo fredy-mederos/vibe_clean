@@ -138,6 +138,12 @@ public struct CleanupItem: Identifiable, Sendable, Hashable, Codable {
     public var checkedWithGit: Bool
     /// Folders that matched a rule but were left out, and why (for example "not ignored by git").
     public var skipped: [SkippedFolder]
+    /// For a kept item that adds up whole folders (a project's own files, the apps' data): the folders measured.
+    /// What other categories list inside them is taken out of its size, so nothing is counted twice.
+    public var measuredFolders: [URL]?
+    /// How much of it could be read. Nil when all of it: macOS keeps some folders (Photos, Mail, other apps'
+    /// data) from apps it hasn't given Full Disk Access.
+    public var coverage: Coverage?
 
     public init(
         id: String,
@@ -158,7 +164,9 @@ public struct CleanupItem: Identifiable, Sendable, Hashable, Codable {
         project: ProjectProfile? = nil,
         worktree: WorktreeInfo? = nil,
         checkedWithGit: Bool = false,
-        skipped: [SkippedFolder] = []
+        skipped: [SkippedFolder] = [],
+        measuredFolders: [URL]? = nil,
+        coverage: Coverage? = nil
     ) {
         self.id = id
         self.title = title
@@ -179,7 +187,17 @@ public struct CleanupItem: Identifiable, Sendable, Hashable, Codable {
         self.worktree = worktree
         self.checkedWithGit = checkedWithGit
         self.skipped = skipped
+        self.measuredFolders = measuredFolders
+        self.coverage = coverage
     }
+}
+
+/// How much of a folder could be read to measure it.
+public enum Coverage: String, Sendable, Hashable, Codable {
+    /// Some folders inside were closed to Vibe Clean: the size is at least this.
+    case partial
+    /// macOS didn't let Vibe Clean in at all: the size is unknown.
+    case unreadable
 }
 
 extension CleanupItem {
@@ -188,6 +206,16 @@ extension CleanupItem {
 
     /// The space it takes on disk: all of it, also when cleaning frees only part.
     public var diskSize: Int64 { max(footprint ?? size, size) }
+
+    /// Where it is on disk: what it deletes or trashes, else the worktree, else where Reveal in Finder goes.
+    public var locations: [URL] {
+        if !action.paths.isEmpty { return action.paths }
+        if case .removeWorktree(_, let worktree, _) = action { return [worktree] }
+        return revealURL.map { [$0] } ?? []
+    }
+
+    /// macOS didn't let Vibe Clean measure it.
+    public var isUnreadable: Bool { coverage == .unreadable }
 }
 
 public struct CleanupCategory: Identifiable, Sendable, Codable {

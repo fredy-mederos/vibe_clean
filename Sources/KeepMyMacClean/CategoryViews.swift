@@ -42,8 +42,11 @@ struct CategoryCard: View {
                 }
                 Spacer(minLength: 6)
                 // A category with only kept items shows what they take, dimmed: nothing in it is cleaned.
-                let showsKept = category.totalSize == 0 && category.keptSize > 0
-                Text(ByteFormat.standard(showsKept ? category.keptSize : category.totalSize))
+                let onlyKept = category.cleanableItems.isEmpty
+                let showsKept = category.totalSize == 0 && (category.keptSize > 0 || onlyKept)
+                let unmeasured = category.items.contains(where: \.isUnreadable)
+                let shown = showsKept ? category.keptSize : category.totalSize
+                Text(onlyKept && unmeasured ? (shown > 0 ? "≥ " + ByteFormat.standard(shown) : "?") : ByteFormat.standard(shown))
                     .font(.system(size: 13, weight: .medium, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(showsKept ? Palette.secondaryText : Color.primary)
@@ -163,10 +166,12 @@ struct SizeColumn: View {
     let size: Int64
     var whole: Int64?
     var isKept = false
+    /// How much of it could be measured: "?" when nothing, "≥" when only part.
+    var coverage: Coverage?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 0) {
-            Text(ByteFormat.standard(size))
+            Text(coverage == .unreadable ? "?" : (coverage == .partial ? "≥ " : "") + ByteFormat.standard(size))
                 .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(isKept ? Palette.secondaryText : Color.primary)
@@ -335,7 +340,8 @@ struct ItemRow: View {
             Spacer(minLength: 6)
             AgeBadge(date: item.lastUsed, kind: item.dateKind)
             VStack(alignment: .trailing, spacing: 3) {
-                SizeColumn(size: item.size, whole: item.footprint, isKept: item.isKept)
+                SizeColumn(size: item.size, whole: item.footprint, isKept: item.isKept, coverage: item.coverage)
+                    .help(item.isUnreadable ? "macOS doesn't let Vibe Clean read it. System Settings → General → Storage shows its size." : "")
                 if item.isKept {
                     Tag(text: "Kept", color: Palette.secondaryText)
                 } else {

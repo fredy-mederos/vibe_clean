@@ -53,6 +53,8 @@ extension CleanupCategory {
         case "ignored": .yellow
         case "toolchains": .brown
         case "engines": .indigo
+        case "sources": .blue
+        case "protected": .gray
         default: .gray
         }
     }

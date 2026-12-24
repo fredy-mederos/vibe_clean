@@ -14,12 +14,12 @@ func printDisk() {
     print("Free: \(ByteFormat.short(disk.available)) of \(ByteFormat.short(disk.total)) (\(Int(disk.usedFraction * 100))% used)")
 }
 
+/// The saved locations with what a new walk finds, as the app scans them (the settings file isn't changed).
 func locations() -> [URL] {
     let settings = SettingsStore().load()
-    if settings.hasDiscoveredProjects {
-        return settings.projectLocations.map { URL(fileURLWithPath: $0) }
-    }
-    return ProjectDiscovery.discoverLocations(home: home)
+    let found = ProjectDiscovery.discoverLocations(home: home).map(\.path)
+    return ProjectLocations.merge(saved: settings.projectLocations, found: found, removed: settings.removedProjectLocations)
+        .map { URL(fileURLWithPath: $0) }
 }
 
 switch command {

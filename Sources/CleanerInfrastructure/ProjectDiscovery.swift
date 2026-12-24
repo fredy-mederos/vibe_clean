@@ -11,8 +11,11 @@ public enum ProjectDiscovery {
         "settings.gradle", "settings.gradle.kts", "build.gradle", "build.gradle.kts",
         "Package.swift", "Podfile", "package.json", "pubspec.yaml",
         "Cargo.toml", "pom.xml", "go.mod", "mix.exs", "Gemfile", "pyproject.toml",
+        // Godot.
+        "project.godot",
     ]
-    static let markerExtensions: Set<String> = ["xcodeproj", "xcworkspace", "sln", "csproj"]
+    /// Unreal projects are found by their `.uproject` file.
+    static let markerExtensions: Set<String> = ["xcodeproj", "xcworkspace", "sln", "csproj", "uproject"]
 
     /// Never descend into these while looking for projects.
     static let skippedFolders: Set<String> = [
@@ -95,7 +98,7 @@ public enum ProjectDiscovery {
 
     /// Git repositories inside the locations, also those with no project file at the top (notes, docs, labs).
     /// Stops at each repository: nested ones are its submodules or worktrees.
-    public static func repositories(inLocations locations: [URL], maxDepth: Int = 5) -> [URL] {
+    public static func repositories(inLocations locations: [URL], maxDepth: Int = 6) -> [URL] {
         var repositories: [URL] = []
         var queue = locations.filter(FileInfo.isDirectory).map { (url: $0.standardizedFileURL, depth: 0) }
         var index = 0
@@ -118,6 +121,6 @@ public enum ProjectDiscovery {
 
     /// Regular scans: projects inside the remembered locations.
     public static func projects(inLocations locations: [URL]) -> [URL] {
-        findProjects(in: locations.filter(FileInfo.isDirectory), maxDepth: 5)
+        findProjects(in: locations.filter(FileInfo.isDirectory), maxDepth: 6)
     }
 }

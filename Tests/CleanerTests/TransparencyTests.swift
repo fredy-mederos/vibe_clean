@@ -36,7 +36,8 @@ import Testing
         #expect(breakdown.system == 200)
         #expect(breakdown.everythingElse == 290)
         #expect(breakdown.parts.map(\.bytes).reduce(0, +) == disk.total)
-        #expect(breakdown.parts.map(\.part) == DiskBreakdown.Part.allCases)
+        // Lines with nothing in them for your projects and Photos are left out.
+        #expect(breakdown.parts.map(\.part) == [.cleanable, .shownOnly, .system, .everythingElse, .free])
     }
 
     @Test func everythingElseNeverGoesBelowZero() {

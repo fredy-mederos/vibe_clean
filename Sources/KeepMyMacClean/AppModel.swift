@@ -184,18 +184,26 @@ final class AppModel {
         let found = await Task.detached(priority: .utility) {
             finder.suggestedLocations(home: home)
         }.value
-        settings.projectLocations = ProjectLocations.collapse(settings.projectLocations + found.map(\.path))
+        settings.projectLocations = ProjectLocations.merge(
+            saved: settings.projectLocations,
+            found: found.map(\.path),
+            removed: settings.removedProjectLocations
+        )
         settings.hasDiscoveredProjects = true
+        settings.lastProjectDiscovery = Date()
         scanStatus = nil
     }
 
+
     func addProjectLocation(_ url: URL) {
+        settings.removedProjectLocations.removeAll { $0 == url.standardizedFileURL.path }
         settings.projectLocations = ProjectLocations.collapse(settings.projectLocations + [url.standardizedFileURL.path])
         Task { await rescan() }
     }
 
     func removeProjectLocation(_ path: String) {
         settings.projectLocations.removeAll { $0 == path }
+        settings.removedProjectLocations = ProjectLocations.collapse(settings.removedProjectLocations + [path])
         Task { await rescan() }
     }
 
@@ -221,6 +229,9 @@ final class AppModel {
             return
         }
         isScanning = true
+        // Every scan walks the home folder again (under a second), so a project made since, like a repository
+        // straight in a folder you didn't pick, shows up with its worktrees and build folders.
+        await discoverProjects()
         scanStatus = "Scanning…"
         defer {
             isScanning = false

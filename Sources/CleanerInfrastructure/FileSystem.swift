@@ -14,17 +14,24 @@ public enum DirectorySize {
     }
 
     public static func reclaimableSize(of urls: [URL]) -> Int64 {
+        measure(urls).bytes
+    }
+
+    /// What deleting these frees, as `reclaimableSize`, and how many folders inside couldn't be read: macOS keeps
+    /// Photos, Mail and other apps' data from apps without Full Disk Access.
+    public static func measure(_ urls: [URL]) -> (bytes: Int64, unreadableFolders: Int) {
         let paths = urls.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
-        guard !paths.isEmpty else { return 0 }
+        guard !paths.isEmpty else { return (0, 0) }
 
         var cPaths: [UnsafeMutablePointer<CChar>?] = paths.map { strdup($0) }
         cPaths.append(nil)
         defer { cPaths.forEach { free($0) } }
 
-        guard let fts = fts_open(&cPaths, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else { return 0 }
+        guard let fts = fts_open(&cPaths, FTS_PHYSICAL | FTS_NOCHDIR | FTS_XDEV, nil) else { return (0, paths.count) }
         defer { fts_close(fts) }
 
         var total: Int64 = 0
+        var unreadable = 0
         var seenHardLinks = Set<HardLinkKey>()
         var cloneFamilies: [UInt64: CloneFamily] = [:]
         while let entry = fts_read(fts) {
@@ -50,6 +57,8 @@ public enum DirectorySize {
                     family.shared = max(family.shared, blocks - sharing.privateSize)
                     cloneFamilies[id] = family
                 }
+            case FTS_DNR, FTS_ERR:
+                unreadable += 1
             default:
                 continue
             }
@@ -58,7 +67,7 @@ public enum DirectorySize {
         for family in cloneFamilies.values where family.seen >= family.members {
             total += family.shared
         }
-        return total
+        return (total, unreadable)
     }
 
     /// Bytes that deleting this one file frees, not counting data it shares with clones.

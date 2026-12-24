@@ -19,6 +19,8 @@ public enum Scanners {
         DockerScanner(),
         TempFilesScanner(),
         LargeFilesScanner(),
+        ProjectFilesScanner(),
+        ProtectedDataScanner(),
         SystemScanner(),
     ]
 

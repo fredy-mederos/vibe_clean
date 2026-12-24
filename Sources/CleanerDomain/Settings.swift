@@ -4,6 +4,10 @@ public struct AppSettings: Codable, Sendable, Equatable {
     /// Folders that contain projects. Found automatically on first launch, editable in Settings.
     public var projectLocations: [String] = []
     public var hasDiscoveredProjects = false
+    /// When the home folder was last walked for new projects.
+    public var lastProjectDiscovery: Date?
+    /// Locations you removed in Settings: a new walk doesn't add them back.
+    public var removedProjectLocations: [String] = []
     public var notifyOnLowSpace = true
     public var lowSpaceThresholdGB = 20
     /// Projects (and their DerivedData) unused for this long can be selected in one click.
@@ -27,6 +31,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         let defaults = AppSettings()
         projectLocations = try container.decodeIfPresent([String].self, forKey: .projectLocations) ?? defaults.projectLocations
         hasDiscoveredProjects = try container.decodeIfPresent(Bool.self, forKey: .hasDiscoveredProjects) ?? defaults.hasDiscoveredProjects
+        lastProjectDiscovery = try container.decodeIfPresent(Date.self, forKey: .lastProjectDiscovery)
+        removedProjectLocations = try container.decodeIfPresent([String].self, forKey: .removedProjectLocations) ?? defaults.removedProjectLocations
         notifyOnLowSpace = try container.decodeIfPresent(Bool.self, forKey: .notifyOnLowSpace) ?? defaults.notifyOnLowSpace
         lowSpaceThresholdGB = try container.decodeIfPresent(Int.self, forKey: .lowSpaceThresholdGB) ?? defaults.lowSpaceThresholdGB
         inactiveAfterMonths = try container.decodeIfPresent(Int.self, forKey: .inactiveAfterMonths) ?? defaults.inactiveAfterMonths

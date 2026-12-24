@@ -156,7 +156,7 @@ public struct ScanEngine: Sendable {
                     let categories = scanners.indices.map { index in
                         ScanEngine.category(for: scanners[index], items: itemsByScanner[index])
                     }
-                    return ScanSnapshot(categories: ScanEngine.withoutNestedItems(categories).filter { !$0.items.isEmpty }, pending: pending)
+                    return ScanSnapshot(categories: ScanEngine.countedOnce(categories).filter { !$0.items.isEmpty }, pending: pending)
                 }
                 continuation.yield(snapshot())
 
@@ -224,10 +224,49 @@ public struct ScanEngine: Sendable {
         }
     }
 
+    /// Every byte in one item only: drops items nested in another category's (`withoutNestedItems`), then takes
+    /// what the list shows inside a folder-adding item (`withNestedSizesTakenOut`) out of its size.
+    public static func countedOnce(_ categories: [CleanupCategory]) -> [CleanupCategory] {
+        withNestedSizesTakenOut(withoutNestedItems(categories))
+    }
+
+    /// Items with `measuredFolders` add up whole folders, such as a project folder or the apps' data. What other
+    /// items take inside those folders (a build folder, a worktree, a big video) is already on its own line, so
+    /// it's taken out of theirs. An item inside another listed item counts once. What drops under the size worth
+    /// listing goes, unless it couldn't be measured at all, which is worth knowing.
+    public static func withNestedSizesTakenOut(_ categories: [CleanupCategory]) -> [CleanupCategory] {
+        var spots: [(path: String, size: Int64)] = []
+        for item in categories.flatMap(\.items) where item.measuredFolders == nil {
+            for path in item.locations.map(\.standardizedFileURL.path) {
+                spots.append((path, item.diskSize))
+            }
+        }
+        spots.sort { $0.path < $1.path }
+        var outermost: [(path: String, size: Int64)] = []
+        for spot in spots {
+            if let last = outermost.last, spot.path == last.path || spot.path.hasPrefix(last.path + "/") { continue }
+            outermost.append(spot)
+        }
+        return categories.map { category in
+            var category = category
+            category.items = category.items.compactMap { item in
+                guard let folders = item.measuredFolders?.map(\.standardizedFileURL.path) else { return item }
+                let inside = outermost.filter { spot in
+                    folders.contains { spot.path == $0 || spot.path.hasPrefix($0 + "/") }
+                }
+                var item = item
+                item.size = max(item.size - inside.reduce(0) { $0 + $1.size }, 0)
+                item.footprint = nil
+                return item.size >= minimumItemSize || item.isUnreadable ? item : nil
+            }
+            return category
+        }
+    }
+
     static func category(for scanner: any CleanupScanner, items: [CleanupItem]) -> CleanupCategory {
         // Two probes can find the same thing; keep the first so IDs stay unique.
         var seen = Set<String>()
-        let unique = items.filter { seen.insert($0.id).inserted }.filter { $0.size >= minimumItemSize }
+        let unique = items.filter { seen.insert($0.id).inserted }.filter { $0.size >= minimumItemSize || $0.isUnreadable }
         return CleanupCategory(
             id: scanner.categoryID,
             title: scanner.title,

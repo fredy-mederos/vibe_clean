@@ -39,7 +39,13 @@ struct DiskBreakdownCard: View {
             }
             .padding(.leading, 40)
             if let hovered {
-                Text(hovered.explanation)
+                Text([hovered.explanation, hovered == .everythingElse ? breakdown.everythingElseNote : nil].compactMap { $0 }.joined(separator: " "))
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 40)
+            } else if let note = breakdown.everythingElseNote {
+                Text("Everything else: \(note)")
                     .font(.caption)
                     .foregroundStyle(Palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -93,6 +99,8 @@ extension DiskBreakdown.Part {
         case .cleanable: .green
         case .shownOnly: .orange
         case .system: .gray
+        case .projectFiles: .blue
+        case .protectedData: .teal
         case .everythingElse: .purple
         case .free: Color.primary.opacity(0.12)
         }

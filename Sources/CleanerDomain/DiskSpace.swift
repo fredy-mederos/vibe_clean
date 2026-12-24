@@ -19,10 +19,14 @@ public struct DiskSpace: Sendable, Equatable {
 }
 
 /// Where the used space goes, so the parts add up to what Finder shows: what Vibe Clean can clean, what it only
-/// shows, macOS and apps, and everything else it doesn't measure.
+/// shows, macOS and apps, your projects' own files, Photos and the apps' data, and the rest it can't name.
 public struct DiskBreakdown: Sendable, Equatable {
     /// The category of macOS and the apps (`SystemScanner`), counted on its own line.
     public static let systemCategoryID = "system"
+    /// The category of your projects' own files (`ProjectFilesScanner`), counted on its own line.
+    public static let projectFilesCategoryID = "sources"
+    /// The category of Photos, Mail, Messages and the apps' data (`ProtectedDataScanner`), on its own line.
+    public static let protectedCategoryID = "protected"
 
     public var disk: DiskSpace
     /// What the listed items free when cleaned.
@@ -31,46 +35,80 @@ public struct DiskBreakdown: Sendable, Equatable {
     public var shownOnly: Int64
     /// macOS, its downloads and the apps.
     public var system: Int64
+    /// Your projects' sources and assets: what's in the project folders besides the listed items.
+    public var projectFiles: Int64
+    /// Photos, Mail, Messages, the apps' data and the Trash, as far as macOS lets Vibe Clean measure them.
+    public var protectedData: Int64
+    /// The titles of protected items macOS didn't let Vibe Clean measure at all: they are in `everythingElse`.
+    public var unreadable: [String]
 
     public init(disk: DiskSpace, categories: [CleanupCategory]) {
         self.disk = disk
-        var cleanable: Int64 = 0
-        var shownOnly: Int64 = 0
-        var system: Int64 = 0
+        var totals: [Part: Int64] = [:]
+        var unreadable: [String] = []
         for category in categories {
             for item in category.items {
-                if category.id == Self.systemCategoryID {
-                    system += item.diskSize
-                } else if item.isKept {
-                    shownOnly += item.diskSize
-                } else {
-                    cleanable += item.size
-                    shownOnly += item.diskSize - item.size
+                switch category.id {
+                case Self.systemCategoryID: totals[.system, default: 0] += item.diskSize
+                case Self.projectFilesCategoryID: totals[.projectFiles, default: 0] += item.diskSize
+                case Self.protectedCategoryID:
+                    totals[.protectedData, default: 0] += item.diskSize
+                    if item.isUnreadable { unreadable.append(item.title) }
+                default:
+                    if item.isKept {
+                        totals[.shownOnly, default: 0] += item.diskSize
+                    } else {
+                        totals[.cleanable, default: 0] += item.size
+                        totals[.shownOnly, default: 0] += item.diskSize - item.size
+                    }
                 }
             }
         }
-        self.cleanable = cleanable
-        self.shownOnly = shownOnly
-        self.system = system
+        cleanable = totals[.cleanable] ?? 0
+        shownOnly = totals[.shownOnly] ?? 0
+        system = totals[.system] ?? 0
+        projectFiles = totals[.projectFiles] ?? 0
+        protectedData = totals[.protectedData] ?? 0
+        self.unreadable = unreadable
     }
 
-    /// Used space that no listed item accounts for: your own files, the projects' sources, Photos, Mail, apps'
-    /// data, and folders macOS doesn't let other apps read.
-    public var everythingElse: Int64 { max(disk.used - cleanable - shownOnly - system, 0) }
+    /// Used space that no listed item accounts for: what macOS doesn't let Vibe Clean read, the apps' settings
+    /// and caches in your Library, and hidden folders no category names.
+    public var everythingElse: Int64 {
+        max(disk.used - cleanable - shownOnly - system - projectFiles - protectedData, 0)
+    }
 
-    /// The lines in the order they're shown, each with what it takes. Free space comes last.
+    /// The lines in the order they're shown, each with what it takes. Free space comes last. A line with nothing
+    /// in it is left out, except the first three and free space.
     public var parts: [(part: Part, bytes: Int64)] {
-        [(.cleanable, cleanable), (.shownOnly, shownOnly), (.system, system), (.everythingElse, everythingElse), (.free, disk.available)]
+        let all: [(part: Part, bytes: Int64)] = [
+            (.cleanable, cleanable), (.shownOnly, shownOnly), (.system, system), (.projectFiles, projectFiles),
+            (.protectedData, protectedData), (.everythingElse, everythingElse), (.free, disk.available),
+        ]
+        return all.filter { $0.bytes > 0 || ![.projectFiles, .protectedData].contains($0.part) }
+    }
+
+    /// What "Everything else" holds, said in a line: names what couldn't be measured when there is some.
+    public var everythingElseNote: String? {
+        guard !unreadable.isEmpty else { return nil }
+        return "Includes \(Self.list(unreadable)), which macOS doesn't let Vibe Clean measure."
+    }
+
+    static func list(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
     }
 
     public enum Part: String, Sendable, CaseIterable {
-        case cleanable, shownOnly, system, everythingElse, free
+        case cleanable, shownOnly, system, projectFiles, protectedData, everythingElse, free
 
         public var label: String {
             switch self {
             case .cleanable: "Vibe Clean can clean"
             case .shownOnly: "Listed, not cleaned here"
             case .system: "macOS and apps"
+            case .projectFiles: "Your projects' files"
+            case .protectedData: "Photos, Mail and apps' data"
             case .everythingElse: "Everything else"
             case .free: "Free"
             }
@@ -81,7 +119,9 @@ public struct DiskBreakdown: Sendable, Equatable {
             case .cleanable: "What the items in the list free when you clean them."
             case .shownOnly: "Kept items, like simulator runtimes, game engines and the Claude app's data, and the parts of a worktree that aren't offered."
             case .system: "macOS itself, what it downloaded (Apple Intelligence models, voices) and the apps."
-            case .everythingElse: "Your own files and the projects' sources, Photos, Mail, Messages, apps' data, the Trash, and folders macOS doesn't let other apps read. System Settings → General → Storage shows them."
+            case .projectFiles: "Your projects' sources and assets: what the project folders hold besides the build folders, worktrees and other items listed above."
+            case .protectedData: "Your Photos library, Mail, Messages, the apps' own data and the Trash. Never cleaned here."
+            case .everythingElse: "What no line names: folders macOS doesn't let Vibe Clean read, the apps' settings and caches in your Library, and hidden folders. System Settings → General → Storage shows more."
             case .free: "Free space as Finder shows it, with what macOS frees by itself when it needs room."
             }
         }
