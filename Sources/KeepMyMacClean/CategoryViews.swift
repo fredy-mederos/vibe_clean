@@ -91,13 +91,15 @@ struct CategoryCard: View {
     }
 }
 
-/// Under Photos, Mail and apps' data when macOS kept some of it private: how to let Vibe Clean Measure read it.
+/// Under Photos, Mail and apps' data, or Other data, when macOS kept some of it private: how to let Vibe Clean
+/// Measure read it.
 struct PrivateFoldersRow: View {
     @Environment(AppModel.self) private var model
     let category: CleanupCategory
 
     var body: some View {
-        if category.items.contains(where: { $0.coverage != nil }) {
+        // Other data's folders that only macOS reads stay closed with the permission too: no use asking for it.
+        if category.items.contains(where: { $0.coverage != nil && (!$0.id.hasPrefix("other.") || $0.id == "other.unreadable") }) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "lock.shield")
                     .foregroundStyle(Palette.secondaryText)
