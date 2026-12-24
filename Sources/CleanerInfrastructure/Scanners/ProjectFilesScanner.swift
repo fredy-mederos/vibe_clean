@@ -21,7 +21,9 @@ public struct ProjectFilesScanner: CleanupScanner {
     }
 
     static func item(for folder: URL, in location: URL, home: URL) -> CleanupItem? {
-        let size = DirectorySize.reclaimableSize(of: folder)
+        // All the disk the folder takes, clones it shares with a worktree included: the worktree's own line counts
+        // only what deleting it frees.
+        let size = DirectorySize.measure([folder], sharingOnce: true).bytes
         guard size > 0 else { return nil }
         return CleanupItem(
             id: "sources:\(folder.standardizedFileURL.path)",

@@ -50,6 +50,7 @@ struct PopoverView: View {
         } else {
             ScrollView {
                 VStack(spacing: 6) {
+                    CategoryOrderBar()
                     ForEach(categories) { category in
                         CategoryCard(category: category)
                     }
@@ -64,6 +65,34 @@ struct PopoverView: View {
             .frame(height: min(max(listHeight, 44), maxListHeight))
             .disabled(model.phase != .idle)
         }
+    }
+}
+
+/// Largest · By kind: how the list of categories is ordered.
+struct CategoryOrderBar: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Spacer()
+            Text("Sort")
+                .font(.caption)
+                .foregroundStyle(Palette.secondaryText)
+            Picker("Sort", selection: Binding(
+                get: { model.settings.categoryOrder },
+                set: { order in withAnimation(.snappy(duration: 0.25)) { model.setCategoryOrder(order) } }
+            )) {
+                ForEach(CategoryOrder.allCases, id: \.self) { order in
+                    Text(order.label).tag(order)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .controlSize(.small)
+            .fixedSize()
+            .help("Largest puts what frees the most first; the categories you can't clean come after, biggest first too.")
+        }
+        .padding(.horizontal, 4)
     }
 }
 

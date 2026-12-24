@@ -72,14 +72,20 @@ import Testing
                 item("Mail", size: 0, coverage: .unreadable),
                 item("Trash", size: 50),
             ]),
+            CleanupCategory(id: DiskBreakdown.otherDataCategoryID, title: "", symbol: "", items: [
+                item(".codex", size: 70),
+                item("Spotlight's index", size: 0, coverage: .unreadable),
+            ]),
         ]
         let breakdown = DiskBreakdown(disk: disk, categories: categories)
         #expect(breakdown.projectFiles == 300)
         #expect(breakdown.protectedData == 50)
-        #expect(breakdown.everythingElse == 350)
+        #expect(breakdown.otherData == 70)
+        #expect(breakdown.everythingElse == 280)
         #expect(breakdown.parts.map(\.bytes).reduce(0, +) == disk.total)
         #expect(breakdown.parts.map(\.part) == DiskBreakdown.Part.allCases)
-        #expect(breakdown.everythingElseNote == "Includes Photos library and Mail, which macOS doesn't let Vibe Clean measure.")
+        #expect(breakdown.everythingElseNote == "Includes Photos library, Mail and Spotlight's index, which macOS doesn't "
+            + "let Vibe Clean measure, and space APFS counts differently than the folders do.")
     }
 
     // MARK: Photos, Mail and apps' data
@@ -202,12 +208,170 @@ import Testing
         #expect(MeasureHelperInstall.build(of: copy) == "50")
         _ = try helper(in: home, at: "App.app/Contents/Helpers/Vibe Clean Measure.app", build: "51")
         _ = MeasureHelperInstall.ensure(bundled: bundled, in: support)
+        // A debug build changes the program without a new build number.
+        try home.file("App.app/Contents/Helpers/Vibe Clean Measure.app/Contents/MacOS/VibeCleanMeasure", contents: "build 51b")
+        _ = MeasureHelperInstall.ensure(bundled: bundled, in: support)
         #expect(MeasureHelperInstall.build(of: copy) == "51")
-        #expect(try String(contentsOf: copy.appendingPathComponent("Contents/MacOS/VibeCleanMeasure"), encoding: .utf8) == "build 51")
+        #expect(try String(contentsOf: copy.appendingPathComponent("Contents/MacOS/VibeCleanMeasure"), encoding: .utf8) == "build 51b")
     }
 
     @Test func anAppWithoutTheHelperHasNone() throws {
         let home = try TestHome()
         #expect(MeasureHelperInstall.ensure(bundled: home.path("nowhere.app"), in: home.path("Support")) == nil)
+    }
+}
+
+/// The rest of the disk, by folder, and the order of the categories.
+@Suite struct OtherDataTests {
+    static let mb: Int64 = 1_000_000
+
+    func scan(_ home: TestHome, locations: [URL] = [], lineMinimum: Int64 = 3_000_000) -> [CleanupItem] {
+        OtherDataScanner(measurer: LocalFolderMeasurer(measuresWithoutAccess: true), lineMinimum: lineMinimum)
+            .items(in: ScanContext(home: home.url, projectLocations: locations, runsSystemCommands: false))
+    }
+
+    @Test func theHomeLibraryAndHiddenFoldersAreNamedFolderByFolder() throws {
+        let home = try TestHome()
+        try home.file("Documents/report.pdf", bytes: 4_000_000)
+        try home.file(".codex/sessions/a.jsonl", bytes: 5_000_000)
+        try home.file("Library/Application Support/Google/Chrome/x", bytes: 6_000_000)
+        try home.file("Library/Caches/com.app/y", bytes: 3_500_000)
+        try home.file("Library/Biome/z", bytes: 3_200_000)
+        try home.file(".npm/small", bytes: 1_000_000)
+        try home.file("Music/small", bytes: 1_000_000)
+        let items = scan(home)
+        func size(_ title: String) -> Int64? { items.first { $0.title == title }?.size }
+        #expect(size("Documents").map { $0 >= 4_000_000 } == true)
+        #expect(size(".codex").map { $0 >= 5_000_000 } == true)
+        #expect(size("Google · Application Support").map { $0 >= 6_000_000 } == true)
+        #expect(size("com.app · Caches") != nil)
+        #expect(size("Biome") != nil)
+        // Folders under the line minimum are added up by area.
+        #expect(items.first { $0.title == "Smaller hidden folders" }?.measuredFolders?.map(\.standardizedFileURL.path) == [home.path(".npm").standardizedFileURL.path])
+        #expect(items.first { $0.title == "Smaller folders in your home" }?.measuredFolders?.map(\.standardizedFileURL.path) == [home.path("Music").standardizedFileURL.path])
+        #expect(items.allSatisfy { $0.isKept && $0.cost != nil })
+        #expect(items.first { $0.title == "Documents" }?.safety == .personal)
+        #expect(items.first { $0.title == ".codex" }?.safety == .review)
+    }
+
+    @Test func whatHasItsOwnLineElsewhereIsLeftOut() throws {
+        let home = try TestHome()
+        try home.file("Proyectos/app/main.swift", bytes: 4_000_000)
+        try home.file("work/repos/x/a", bytes: 4_000_000)
+        try home.file("Library/Mail/m", bytes: 4_000_000)
+        try home.file("Library/Containers/c/d", bytes: 4_000_000)
+        try home.file(".Trash/t", bytes: 4_000_000)
+        try home.file("Downloads/big.zip", bytes: 4_000_000)
+        let items = scan(home, locations: [home.path("Proyectos"), home.path("work/repos")])
+        let titles = Set(items.map(\.title))
+        #expect(titles.contains("Downloads"))
+        // "work" holds a project location but isn't one: it's named, and the projects inside come out later.
+        #expect(titles.contains("work"))
+        for name in ["Proyectos", "Mail", "Containers", ".Trash", "Library"] { #expect(!titles.contains(name)) }
+    }
+
+    @Test func withoutPermissionOneLineSaysSoInsteadOfOnePerFolder() throws {
+        let home = try TestHome()
+        try home.file("Documents/a", bytes: 4_000_000)
+        try home.file(".codex/b", bytes: 4_000_000)
+        let items = OtherDataScanner(measurer: LocalFolderMeasurer(), lineMinimum: 1)
+            .items(in: ScanContext(home: home.url, projectLocations: [], runsSystemCommands: false))
+        // The test runner may have Full Disk Access; without it, everything is one unreadable line.
+        if !FullDiskAccess.isGranted {
+            #expect(items.map(\.id) == ["other.unreadable"])
+            #expect(items.first?.isUnreadable == true)
+        }
+    }
+
+    @Test func aFolderInsideAnotherIsTakenOutOfItOnce() {
+        func item(_ id: String, size: Int64, measures: [String]? = nil, path: String? = nil) -> CleanupItem {
+            CleanupItem(
+                id: id, title: id, size: size, safety: .personal,
+                action: path.map { .removePaths([URL(fileURLWithPath: $0)]) } ?? .keep,
+                measuredFolders: measures?.map { URL(fileURLWithPath: $0) }
+            )
+        }
+        let categories = [
+            CleanupCategory(id: DiskBreakdown.protectedCategoryID, title: "", symbol: "", items: [
+                item("photos", size: 500 * Self.mb, measures: ["/h/Pictures/Photos Library.photoslibrary"]),
+            ]),
+            CleanupCategory(id: "files", title: "", symbol: "", items: [
+                item("video", size: 30 * Self.mb, path: "/h/Pictures/Photos Library.photoslibrary/x.mov"),
+                item("export", size: 20 * Self.mb, path: "/h/Pictures/export.mov"),
+            ]),
+            CleanupCategory(id: DiskBreakdown.otherDataCategoryID, title: "", symbol: "", items: [
+                item("Pictures", size: 600 * Self.mb, measures: ["/h/Pictures"]),
+                item("var", size: 100 * Self.mb, measures: ["/private/var"]),
+                item("var/folders", size: 40 * Self.mb, measures: ["/private/var/folders"]),
+            ]),
+        ]
+        let other = ScanEngine.countedOnce(categories).first { $0.id == DiskBreakdown.otherDataCategoryID }!
+        // Pictures minus the Photos library (with the video inside it counted in it) and the export.
+        #expect(other.items.first { $0.id == "Pictures" }?.size == 80 * Self.mb)
+        #expect(other.items.first { $0.id == "var" }?.size == 60 * Self.mb)
+        #expect(other.items.first { $0.id == "var/folders" }?.size == 40 * Self.mb)
+    }
+
+    @Test func aKeptItemThatOnlyPointsAtAFolderDoesntHideWhatsListedInIt() {
+        func item(_ id: String, size: Int64, measures: String? = nil, reveal: String? = nil, paths: [String] = []) -> CleanupItem {
+            CleanupItem(
+                id: id, title: id, size: size, safety: .personal,
+                action: paths.isEmpty ? .keep : .removePaths(paths.map { URL(fileURLWithPath: $0) }),
+                revealURL: reveal.map { URL(fileURLWithPath: $0) },
+                measuredFolders: measures.map { [URL(fileURLWithPath: $0)] }
+            )
+        }
+        let categories = [
+            CleanupCategory(id: "ai", title: "", symbol: "", items: [
+                // Old conversations, many files of one line, and the recent ones, shown in the same folder.
+                item("old", size: 300 * Self.mb, paths: ["/h/.claude/projects/a/1.jsonl", "/h/.claude/projects/b/2.jsonl"]),
+                item("recent", size: 20 * Self.mb, reveal: "/h/.claude/projects"),
+            ]),
+            CleanupCategory(id: DiskBreakdown.otherDataCategoryID, title: "", symbol: "", items: [
+                item(".claude", size: 330 * Self.mb, measures: "/h/.claude"),
+            ]),
+        ]
+        let other = ScanEngine.countedOnce(categories).first { $0.id == DiskBreakdown.otherDataCategoryID }!
+        #expect(other.items.first?.size == 10 * Self.mb)
+    }
+
+    @Test func aFolderSharingClonesWithAWorktreeCountsWhatItHolds() throws {
+        let home = try TestHome()
+        let original = try home.file("repo/video.mov", bytes: 4_000_000)
+        try home.folder("repo/.claude/worktrees/a")
+        let clone = home.path("repo/.claude/worktrees/a/video.mov")
+        #expect(copyfile(original.path, clone.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0)
+        let outside = home.path("elsewhere.mov")
+        #expect(copyfile(original.path, outside.path, nil, copyfile_flags_t(COPYFILE_CLONE)) == 0)
+        // Deleting the repo frees nothing a clone outside still uses; the repo still holds that data.
+        #expect(DirectorySize.measure([home.path("repo")]).bytes < 4_000_000)
+        #expect(DirectorySize.measure([home.path("repo")], sharingOnce: true).bytes >= 4_000_000)
+    }
+
+    @Test func categoriesGoBiggestFirstWithTheKeptOnesAfter() {
+        func category(_ id: String, cleans: Int64, keeps: Int64) -> CleanupCategory {
+            var items: [CleanupItem] = []
+            if cleans > 0 { items.append(CleanupItem(id: id + ".c", title: "", size: cleans, safety: .safe, action: .removePaths([]))) }
+            if keeps > 0 { items.append(CleanupItem(id: id + ".k", title: "", size: keeps, safety: .review, action: .keep)) }
+            return CleanupCategory(id: id, title: id, symbol: "", items: items)
+        }
+        let categories = [
+            category("projects", cleans: 1, keeps: 0),
+            category("worktrees", cleans: 40, keeps: 500),
+            category("system", cleans: 0, keeps: 60),
+            category("ai", cleans: 44, keeps: 0),
+            category("protected", cleans: 0, keeps: 54),
+        ]
+        #expect(CategoryOrder.largest.sorted(categories).map(\.id) == ["ai", "worktrees", "projects", "system", "protected"])
+        #expect(CategoryOrder.kind.sorted(categories).map(\.id) == categories.map(\.id))
+    }
+
+    @Test func settingsWithoutAnOrderGoBiggestFirstAndKeepAChosenOne() throws {
+        let old = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"projectLocations":[]}"#.utf8))
+        #expect(old.categoryOrder == .largest)
+        var chosen = AppSettings()
+        chosen.categoryOrder = .kind
+        let again = try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(chosen))
+        #expect(again.categoryOrder == .kind)
     }
 }

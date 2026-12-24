@@ -22,6 +22,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
     public var keepSimulatorRuntimes = true
     /// How each category's list is ordered, by category ID. Categories without one use their own default.
     public var itemOrders: [String: ItemOrder] = [:]
+    /// How the list of categories is ordered: biggest first unless you choose by kind.
+    public var categoryOrder: CategoryOrder = .largest
 
     public init() {}
 
@@ -43,6 +45,8 @@ public struct AppSettings: Codable, Sendable, Equatable {
         // An order this version doesn't know is dropped rather than failing the whole file.
         let orders = try? container.decodeIfPresent([String: String].self, forKey: .itemOrders)
         itemOrders = (orders ?? [:]).compactMapValues(ItemOrder.init(rawValue:))
+        let categoryOrder = try? container.decodeIfPresent(String.self, forKey: .categoryOrder)
+        self.categoryOrder = categoryOrder.flatMap(CategoryOrder.init(rawValue:)) ?? defaults.categoryOrder
     }
 
     public var lowSpaceThresholdBytes: Int64 { Int64(lowSpaceThresholdGB) * 1_000_000_000 }

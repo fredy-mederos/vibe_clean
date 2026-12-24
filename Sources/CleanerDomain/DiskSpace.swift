@@ -27,6 +27,8 @@ public struct DiskBreakdown: Sendable, Equatable {
     public static let projectFilesCategoryID = "sources"
     /// The category of Photos, Mail, Messages and the apps' data (`ProtectedDataScanner`), on its own line.
     public static let protectedCategoryID = "protected"
+    /// The category of the rest by folder (`OtherDataScanner`): Library, hidden folders, macOS's data.
+    public static let otherDataCategoryID = "other"
 
     public var disk: DiskSpace
     /// What the listed items free when cleaned.
@@ -39,6 +41,8 @@ public struct DiskBreakdown: Sendable, Equatable {
     public var projectFiles: Int64
     /// Photos, Mail, Messages, the apps' data and the Trash, as far as macOS lets Vibe Clean measure them.
     public var protectedData: Int64
+    /// Your home's other folders, the apps' data in your Library and macOS's own data, by folder.
+    public var otherData: Int64
     /// The titles of protected items macOS didn't let Vibe Clean measure at all: they are in `everythingElse`.
     public var unreadable: [String]
 
@@ -53,6 +57,9 @@ public struct DiskBreakdown: Sendable, Equatable {
                 case Self.projectFilesCategoryID: totals[.projectFiles, default: 0] += item.diskSize
                 case Self.protectedCategoryID:
                     totals[.protectedData, default: 0] += item.diskSize
+                    if item.isUnreadable { unreadable.append(item.title) }
+                case Self.otherDataCategoryID:
+                    totals[.otherData, default: 0] += item.diskSize
                     if item.isUnreadable { unreadable.append(item.title) }
                 default:
                     if item.isKept {
@@ -69,13 +76,14 @@ public struct DiskBreakdown: Sendable, Equatable {
         system = totals[.system] ?? 0
         projectFiles = totals[.projectFiles] ?? 0
         protectedData = totals[.protectedData] ?? 0
+        otherData = totals[.otherData] ?? 0
         self.unreadable = unreadable
     }
 
     /// Used space that no listed item accounts for: what macOS doesn't let Vibe Clean read, the apps' settings
     /// and caches in your Library, and hidden folders no category names.
     public var everythingElse: Int64 {
-        max(disk.used - cleanable - shownOnly - system - projectFiles - protectedData, 0)
+        max(disk.used - cleanable - shownOnly - system - projectFiles - protectedData - otherData, 0)
     }
 
     /// The lines in the order they're shown, each with what it takes. Free space comes last. A line with nothing
@@ -83,15 +91,17 @@ public struct DiskBreakdown: Sendable, Equatable {
     public var parts: [(part: Part, bytes: Int64)] {
         let all: [(part: Part, bytes: Int64)] = [
             (.cleanable, cleanable), (.shownOnly, shownOnly), (.system, system), (.projectFiles, projectFiles),
-            (.protectedData, protectedData), (.everythingElse, everythingElse), (.free, disk.available),
+            (.protectedData, protectedData), (.otherData, otherData), (.everythingElse, everythingElse), (.free, disk.available),
         ]
-        return all.filter { $0.bytes > 0 || ![.projectFiles, .protectedData].contains($0.part) }
+        return all.filter { $0.bytes > 0 || ![.projectFiles, .protectedData, .otherData].contains($0.part) }
     }
 
     /// What "Everything else" holds, said in a line: names what couldn't be measured when there is some.
     public var everythingElseNote: String? {
-        guard !unreadable.isEmpty else { return nil }
-        return "Includes \(Self.list(unreadable)), which macOS doesn't let Vibe Clean measure."
+        guard !unreadable.isEmpty else {
+            return "What macOS and APFS don't show any app: data only macOS reads, and space APFS counts differently than the folders do."
+        }
+        return "Includes \(Self.list(unreadable)), which macOS doesn't let Vibe Clean measure, and space APFS counts differently than the folders do."
     }
 
     static func list(_ names: [String]) -> String {
@@ -100,7 +110,7 @@ public struct DiskBreakdown: Sendable, Equatable {
     }
 
     public enum Part: String, Sendable, CaseIterable {
-        case cleanable, shownOnly, system, projectFiles, protectedData, everythingElse, free
+        case cleanable, shownOnly, system, projectFiles, protectedData, otherData, everythingElse, free
 
         public var label: String {
             switch self {
@@ -109,6 +119,7 @@ public struct DiskBreakdown: Sendable, Equatable {
             case .system: "macOS and apps"
             case .projectFiles: "Your projects' files"
             case .protectedData: "Photos, Mail and apps' data"
+            case .otherData: "Other data"
             case .everythingElse: "Everything else"
             case .free: "Free"
             }
@@ -121,7 +132,8 @@ public struct DiskBreakdown: Sendable, Equatable {
             case .system: "macOS itself, what it downloaded (Apple Intelligence models, voices) and the apps."
             case .projectFiles: "Your projects' sources and assets: what the project folders hold besides the build folders, worktrees and other items listed above."
             case .protectedData: "Your Photos library, Mail, Messages, the apps' own data and the Trash. Never cleaned here."
-            case .everythingElse: "What no line names: folders macOS doesn't let Vibe Clean read, the apps' settings and caches in your Library, and hidden folders. System Settings → General → Storage shows more."
+            case .otherData: "The rest by folder: your Documents and Downloads, hidden tool folders, what apps keep in your Library, and macOS's logs, caches and temporary files. Never cleaned here."
+            case .everythingElse: "What no line can name: what macOS doesn't let any app read, like Spotlight's index, and space APFS counts differently than the folders do, like data shared between copies. System Settings → General → Storage shows more."
             case .free: "Free space as Finder shows it, with what macOS frees by itself when it needs room."
             }
         }

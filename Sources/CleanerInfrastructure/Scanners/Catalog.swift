@@ -24,6 +24,7 @@ public enum Scanners {
         LargeFilesScanner(),
         ProjectFilesScanner(),
         ProtectedDataScanner(measurer: measurer),
+        OtherDataScanner(measurer: measurer),
         SystemScanner(),
     ] }
 

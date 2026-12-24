@@ -234,33 +234,98 @@ public struct ScanEngine: Sendable {
     /// items take inside those folders (a build folder, a worktree, a big video) is already on its own line, so
     /// it's taken out of theirs. An item inside another listed item counts once. What drops under the size worth
     /// listing goes, unless it couldn't be measured at all, which is worth knowing.
+    /// A folder-adding item of one folder inside another's (the Photos library inside Pictures) is taken out of
+    /// that one too, with all it measured.
     public static func withNestedSizesTakenOut(_ categories: [CleanupCategory]) -> [CleanupCategory] {
-        var spots: [(path: String, size: Int64)] = []
-        for item in categories.flatMap(\.items) where item.measuredFolders == nil {
-            for path in item.locations.map(\.standardizedFileURL.path) {
-                spots.append((path, item.diskSize))
-            }
-        }
-        spots.sort { $0.path < $1.path }
-        var outermost: [(path: String, size: Int64)] = []
-        for spot in spots {
-            if let last = outermost.last, spot.path == last.path || spot.path.hasPrefix(last.path + "/") { continue }
-            outermost.append(spot)
-        }
+        let spots = Spots(categories.flatMap(\.items))
         return categories.map { category in
             var category = category
             category.items = category.items.compactMap { item in
                 guard let folders = item.measuredFolders?.map(\.standardizedFileURL.path) else { return item }
-                let inside = outermost.filter { spot in
-                    folders.contains { spot.path == $0 || spot.path.hasPrefix($0 + "/") }
-                }
                 var item = item
-                item.size = max(item.size - inside.reduce(0) { $0 + $1.size }, 0)
+                item.size = max(item.size - spots.listedInside(folders, besides: item.id), 0)
                 item.footprint = nil
                 return item.size >= minimumItemSize || item.isUnreadable ? item : nil
             }
             return category
         }
+    }
+
+    /// Every listed thing's place on disk, sorted by path, for `withNestedSizesTakenOut`.
+    struct Spots {
+        private(set) var all: [Spot] = []
+
+        init(_ items: [CleanupItem]) {
+            // What an item deletes, or a folder-adding item's one folder, holds all of it ("whole").
+            for item in items {
+                if let folders = item.measuredFolders {
+                    if folders.count == 1 { all.append(Spot(path: folders[0].standardizedFileURL.path, size: item.size, owner: item.id, adds: true, whole: true)) }
+                    continue
+                }
+                let whole = !item.action.paths.isEmpty || { if case .removeWorktree = item.action { true } else { false } }()
+                for path in item.locations.map(\.standardizedFileURL.path) {
+                    all.append(Spot(path: path, size: item.diskSize, owner: item.id, adds: false, whole: whole))
+                }
+            }
+            all.sort { $0.path < $1.path }
+            // A kept item's revealed folder holds all of it, unless what's listed inside adds up to more than the
+            // item: then the folder is only where it is (recent conversations in the folder of all conversations).
+            for index in all.indices where !all[index].whole && !all[index].adds {
+                let spot = all[index]
+                let inside = Self.onePerOwner(all[indices(startingWith: spot.path + "/")].filter { $0.owner != spot.owner })
+                all[index].whole = inside.reduce(0) { $0 + $1.size } <= spot.size
+            }
+        }
+
+        /// Paths that start with `prefix` sit together in sorted order.
+        func indices(startingWith prefix: String) -> Range<Int> {
+            var low = 0, high = all.count
+            while low < high {
+                let middle = (low + high) / 2
+                if all[middle].path < prefix { low = middle + 1 } else { high = middle }
+            }
+            var end = low
+            while end < all.count, all[end].path.hasPrefix(prefix) { end += 1 }
+            return low..<end
+        }
+
+        /// What other items take inside `folders`: a folder-adding one only when strictly inside, a whole spot
+        /// with what's inside it, a revealed folder only its own item, and an item with many paths once.
+        func listedInside(_ folders: [String], besides owner: String) -> Int64 {
+            let candidates = folders.flatMap { folder in
+                all[indices(startingWith: folder)].filter { spot in
+                    spot.owner != owner && (spot.path.hasPrefix(folder + "/") || (spot.path == folder && !spot.adds))
+                }
+            }.sorted { $0.path < $1.path }
+            var wholes: [Spot] = []
+            for spot in candidates where spot.whole {
+                if let last = wholes.last, last.contains(spot.path) { continue }
+                wholes.append(spot)
+            }
+            // Wholes are sorted and don't nest: the one before a path in order is the only one that can hold it.
+            let others = candidates.filter { spot in
+                !spot.whole && !(wholes.last { $0.path <= spot.path }.map { $0.contains(spot.path) } ?? false)
+            }
+            return Self.onePerOwner(wholes + others).reduce(0) { $0 + $1.size }
+        }
+
+        static func onePerOwner(_ spots: [Spot]) -> [Spot] {
+            var owners = Set<String>()
+            return spots.filter { owners.insert($0.owner).inserted }
+        }
+    }
+
+    /// Where a listed thing is on disk, for `withNestedSizesTakenOut`.
+    struct Spot {
+        var path: String
+        var size: Int64
+        var owner: String
+        /// A folder-adding item's folder.
+        var adds: Bool
+        /// Everything inside `path` is in this item.
+        var whole: Bool
+
+        func contains(_ other: String) -> Bool { other == path || other.hasPrefix(path + "/") }
     }
 
     static func category(for scanner: any CleanupScanner, items: [CleanupItem]) -> CleanupCategory {

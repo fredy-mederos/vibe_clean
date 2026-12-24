@@ -16,13 +16,16 @@ and caches.
 To make the numbers add up to what Finder shows, it lists what it can't clean too, kept and dimmed: game engines
 (an Unreal Engine install is tens of gigabytes in `/Users/Shared`), the Claude app's data, recent AI conversations,
 the Android SDK parts in use, your projects' own files (one line per folder, without what other categories list),
-your Photos library, Mail, Messages, the apps' own data and the Trash, macOS and what it downloaded, and your apps.
-The whole disk card at the end of the list splits the used space into what Vibe Clean can clean, what it only lists,
-macOS and apps, your projects' files, Photos and the apps' data, and everything else (what no line names), with a
-button to System Settings → Storage. Every scan also looks for projects made since, so a new repository shows up with
+your Photos library, Mail, Messages, the apps' own data and the Trash, macOS and what it downloaded, your apps, and
+Other data: the rest of the disk folder by folder (your Documents and Downloads, hidden tool folders like `.codex`,
+what each app keeps in your Library, `/tmp`, macOS's logs and caches, Homebrew), with a "?" line for what only macOS
+reads (Spotlight's index, file versions). The whole disk card at the end of the list splits the used space into what
+Vibe Clean can clean, what it only lists, macOS and apps, your projects' files, Photos and the apps' data, other data,
+and everything else (what no line can name, mostly how APFS counts shared data), with a button to System Settings →
+Storage. The categories go biggest first (Sort: Largest or By kind). Every scan also looks for projects made since, so a new repository shows up with
 its worktrees and build folders.
 
-Photos, Mail and other apps' data are private on macOS. Vibe Clean measures them with **Vibe Clean Measure**, a
+Photos, Mail, other apps' data and most of the Library are private on macOS. Vibe Clean measures them with **Vibe Clean Measure**, a
 helper inside the app that you give Full Disk Access (the Allow… button under that category). The helper is
 sandboxed to read the whole disk and write nowhere, so the permission can't change or delete anything; Vibe Clean
 itself never gets it. Vibe Clean runs its own copy of the helper from `~/Library/Application Support/KeepMyMacClean`

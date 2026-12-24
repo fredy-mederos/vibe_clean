@@ -55,6 +55,7 @@ extension CleanupCategory {
         case "engines": .indigo
         case "sources": .blue
         case "protected": .gray
+        case "other": .brown
         default: .gray
         }
     }

@@ -16,11 +16,29 @@ public struct LocalFolderMeasurer: FolderMeasuring {
         guard measuresWithoutAccess || FullDiskAccess.isGranted else {
             return folders.map { FolderSize(path: $0.path, bytes: 0, unreadableFolders: 0, closed: true) }
         }
-        return folders.map { folder in
-            let measured = DirectorySize.measure([folder])
+        // Several folders at once: walking a folder mostly waits for the disk.
+        let results = Results(count: folders.count)
+        DispatchQueue.concurrentPerform(iterations: folders.count) { index in
+            let folder = folders[index]
+            let measured = DirectorySize.measure([folder], sharingOnce: true)
             let closed = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) == nil
-            return FolderSize(path: folder.path, bytes: closed ? 0 : measured.bytes, unreadableFolders: measured.unreadableFolders, closed: closed)
+            results.set(index, FolderSize(path: folder.path, bytes: closed ? 0 : measured.bytes, unreadableFolders: measured.unreadableFolders, closed: closed))
         }
+        return results.all
+    }
+
+    /// The sizes, filled in from several threads.
+    final class Results: @unchecked Sendable {
+        private var sizes: [FolderSize?]
+        private let lock = NSLock()
+
+        init(count: Int) { sizes = Array(repeating: nil, count: count) }
+
+        func set(_ index: Int, _ size: FolderSize) {
+            lock.withLock { sizes[index] = size }
+        }
+
+        var all: [FolderSize] { lock.withLock { sizes.compactMap { $0 } } }
     }
 }
 
@@ -124,13 +142,15 @@ public struct HelperFolderMeasurer: FolderMeasuring {
 public enum MeasureHelperInstall {
     public static let name = "Vibe Clean Measure.app"
 
-    /// Copies the helper the app carries to `folder`, again when its build differs. Returns the copy, or nil when
+    /// Copies the helper the app carries to `folder`, again when its build or program differs. Returns the copy, or nil when
     /// the app carries none.
     public static func ensure(bundled: URL, in folder: URL) -> URL? {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: bundled.path) else { return nil }
         let copy = folder.appendingPathComponent(name)
-        if build(of: copy) == build(of: bundled), build(of: copy) != nil { return copy }
+        if build(of: copy) != nil, build(of: copy) == build(of: bundled), executable(of: copy) == executable(of: bundled) {
+            return copy
+        }
         try? fileManager.createDirectory(at: folder, withIntermediateDirectories: true)
         try? fileManager.removeItem(at: copy)
         do {
@@ -139,6 +159,11 @@ public enum MeasureHelperInstall {
         } catch {
             return nil
         }
+    }
+
+    /// The program itself: a debug build can change it without a new build number.
+    static func executable(of app: URL) -> Data? {
+        try? Data(contentsOf: app.appendingPathComponent("Contents/MacOS/VibeCleanMeasure"))
     }
 
     static func build(of app: URL) -> String? {

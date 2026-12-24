@@ -101,6 +101,7 @@ extension DiskBreakdown.Part {
         case .system: .gray
         case .projectFiles: .blue
         case .protectedData: .teal
+        case .otherData: .brown
         case .everythingElse: .purple
         case .free: Color.primary.opacity(0.12)
         }

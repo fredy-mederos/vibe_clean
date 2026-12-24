@@ -375,6 +375,51 @@
       "tags": [
         "disk"
       ]
+    },
+    {
+      "id": "other-data-by-folder",
+      "title": "Other data: the rest of the disk named folder by folder",
+      "date": "2026-12-24",
+      "status": "adopted",
+      "area": "scanning",
+      "summary": "A kept category, measured by Vibe Clean Measure, with one line per folder of the home (Documents, hidden tool folders like .codex), per Library folder (per app in Application Support and Caches), and macOS's own data (/tmp, $TMPDIR, /private/var, /Library, /opt). Folders under 100 MB are added up per area. What other lines list inside is taken out; a kept item that only points at a folder holding more than itself doesn't hide what's listed there. Spotlight's index and file versions get a '?' line: only macOS reads them. Project folders now count data they share with worktrees through APFS clones. 'Everything else' is what's left: about 7 GB on Fredy's Mac, down from 72.",
+      "why": "Fredy: 'Lo que sí es importante es saber qué cosa es', not making it cleanable. 15 GB were coding agents' scratch folders in /tmp and 11 GB of a project folder were lost to clone accounting.",
+      "from": [
+        "projects-files-line",
+        "read-only-measure-helper"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-24",
+          "status": "adopted",
+          "note": "With categories sorted biggest first."
+        }
+      ],
+      "tags": [
+        "disk"
+      ]
+    },
+    {
+      "id": "categories-largest-first",
+      "title": "Categories sorted biggest first",
+      "date": "2026-12-24",
+      "status": "adopted",
+      "area": "interface",
+      "summary": "A Sort control above the list: Largest (the default) or By kind. Largest puts the categories you can clean first by what they free, then the kept-only ones by what they take.",
+      "why": "Fredy had to read every number to find the biggest group to work on first.",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-24",
+          "status": "adopted",
+          "note": ""
+        }
+      ],
+      "tags": [
+        "ui"
+      ]
     }
   ]
 }

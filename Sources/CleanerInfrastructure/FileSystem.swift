@@ -19,7 +19,10 @@ public enum DirectorySize {
 
     /// What deleting these frees, as `reclaimableSize`, and how many folders inside couldn't be read: macOS keeps
     /// Photos, Mail and other apps' data from apps without Full Disk Access.
-    public static func measure(_ urls: [URL]) -> (bytes: Int64, unreadableFolders: Int) {
+    ///
+    /// `sharingOnce` answers "how much of the disk is in here" instead: data a file shares with clones counts once,
+    /// even when another clone is outside, so a worktree's checkout shared with the main one is still found here.
+    public static func measure(_ urls: [URL], sharingOnce: Bool = false) -> (bytes: Int64, unreadableFolders: Int) {
         let paths = urls.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { return (0, 0) }
 
@@ -64,7 +67,7 @@ public enum DirectorySize {
             }
         }
         // Data only files inside share is freed with them, once.
-        for family in cloneFamilies.values where family.seen >= family.members {
+        for family in cloneFamilies.values where sharingOnce || family.seen >= family.members {
             total += family.shared
         }
         return (total, unreadable)

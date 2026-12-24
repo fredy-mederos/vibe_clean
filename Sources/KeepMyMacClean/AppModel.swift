@@ -323,12 +323,12 @@ final class AppModel {
 
     /// Categories as shown, after applying the filter. Kept items show only without a filter.
     var visibleCategories: [CleanupCategory] {
-        guard let filter else { return categories }
-        return categories.compactMap { category in
+        guard let filter else { return settings.categoryOrder.sorted(categories) }
+        return settings.categoryOrder.sorted(categories.compactMap { category in
             var filtered = category
             filtered.items = category.items.filter { !$0.isKept && $0.safety == filter }
             return filtered.items.isEmpty ? nil : filtered
-        }
+        })
     }
 
     /// Kept items are only shown, and items from the last scan wait until they're measured again.
@@ -348,6 +348,10 @@ final class AppModel {
     func order(of category: CleanupCategory) -> ItemOrder {
         if let chosen = settings.itemOrders[category.id] { return chosen }
         return dependencies.engine.sortsByLastUsed(category.id) ? .leastRecent : .largest
+    }
+
+    func setCategoryOrder(_ order: CategoryOrder) {
+        settings.categoryOrder = order
     }
 
     func setOrder(_ order: ItemOrder, of category: CleanupCategory) {

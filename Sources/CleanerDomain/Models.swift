@@ -240,6 +240,8 @@ public struct CleanupCategory: Identifiable, Sendable, Codable {
 
     /// What kept items take: shown, never cleaned.
     public var keptSize: Int64 { items.filter(\.isKept).reduce(0) { $0 + $1.size } }
+    /// The size its header shows: what it can clean, or what its kept items take when it cleans nothing.
+    public var shownSize: Int64 { totalSize > 0 ? totalSize : keptSize }
 
     public func size(of safety: Safety) -> Int64 {
         cleanableItems.filter { $0.safety == safety }.reduce(0) { $0 + $1.size }
@@ -259,6 +261,33 @@ public struct CleanupCategory: Identifiable, Sendable, Codable {
 public enum ThrowawayName {
     public static func matches(_ name: String) -> Bool {
         name.replacingOccurrences(of: "_", with: " ").firstMatch(of: /^\S.* tmp( |$)/) != nil
+    }
+}
+
+/// How the list of categories is ordered.
+public enum CategoryOrder: String, Sendable, Codable, CaseIterable {
+    /// Biggest first: what frees the most comes first, then the categories of kept items, biggest first too.
+    case largest
+    /// By kind, as the app groups them: build folders, worktrees, tools… and the kept ones last.
+    case kind
+
+    public var label: String {
+        switch self {
+        case .largest: "Largest"
+        case .kind: "By kind"
+        }
+    }
+
+    /// The categories in this order. Kept-only categories free nothing, so they stay after the ones you can clean.
+    public func sorted(_ categories: [CleanupCategory]) -> [CleanupCategory] {
+        guard self == .largest else { return categories }
+        let indexed = Array(categories.enumerated())
+        return indexed.sorted { a, b in
+            let (aCleans, bCleans) = (a.element.totalSize > 0, b.element.totalSize > 0)
+            if aCleans != bCleans { return aCleans }
+            let (aSize, bSize) = (a.element.shownSize, b.element.shownSize)
+            return aSize != bSize ? aSize > bSize : a.offset < b.offset
+        }.map(\.element)
     }
 }
 
