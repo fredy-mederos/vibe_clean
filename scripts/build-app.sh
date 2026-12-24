@@ -11,6 +11,7 @@ BUILD_ARGS=(-c "$CONFIG")
 for arch in ${ARCHS:-}; do BUILD_ARGS+=(--arch "$arch"); done
 
 swift build "${BUILD_ARGS[@]}" --product KeepMyMacClean
+swift build "${BUILD_ARGS[@]}" --product VibeCleanMeasure
 BIN_DIR="$(swift build "${BUILD_ARGS[@]}" --show-bin-path)"
 
 rm -rf "$APP"
@@ -29,7 +30,29 @@ if [[ -n "$(git status --porcelain 2>/dev/null)" ]]; then COMMIT="$COMMIT+"; fi
 /usr/libexec/PlistBuddy -c "Add :KMMCGitCommit string $COMMIT" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :KMMCBuildDate string $(date -u +%Y-%m-%dT%H:%M:%SZ)" "$PLIST"
 
-# Ad-hoc signature: enough to run locally, use notifications and register as a login item.
+# Vibe Clean Measure, the helper given Full Disk Access, in Contents/Helpers. Its sandbox lets it read the whole disk
+# and write nowhere, so it's signed on its own with Resources/Measure.entitlements, before the app, and always with
+# the Developer ID (SIGN_IDENTITY, else the first one in the keychain): macOS ties both the permission and the
+# sandbox's container to the signature, and an ad hoc one changes with every build (the helper then hangs at launch
+# waiting for macOS to ask about its container). Without a Developer ID the app is built without the helper and
+# measures in-process what macOS lets it.
+SIGN_IDENTITY="${SIGN_IDENTITY:-$(security find-identity -v -p codesigning 2>/dev/null | sed -n 's/.*"\(Developer ID Application: [^"]*\)".*/\1/p' | head -1)}"
+if [[ -n "$SIGN_IDENTITY" ]]; then
+  HELPER="$APP/Contents/Helpers/Vibe Clean Measure.app"
+  mkdir -p "$HELPER/Contents/MacOS" "$HELPER/Contents/Resources"
+  cp "$BIN_DIR/VibeCleanMeasure" "$HELPER/Contents/MacOS/VibeCleanMeasure"
+  cp Resources/MeasureInfo.plist "$HELPER/Contents/Info.plist"
+  cp Resources/AppIcon.icns "$HELPER/Contents/Resources/AppIcon.icns"
+  VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST")"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$HELPER/Contents/Info.plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$HELPER/Contents/Info.plist"
+  codesign --force --options runtime --timestamp --entitlements Resources/Measure.entitlements --sign "$SIGN_IDENTITY" "$HELPER"
+else
+  echo "No Developer ID in the keychain: built without Vibe Clean Measure"
+fi
+
+# Ad-hoc signature: enough to run locally, use notifications and register as a login item. Not --deep: the helper
+# keeps its own signature and entitlements.
 codesign --force --sign - "$APP"
 echo "Built $APP (build $BUILD_NUMBER, $COMMIT)"
 

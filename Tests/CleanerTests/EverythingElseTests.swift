@@ -88,7 +88,7 @@ import Testing
         let home = try TestHome()
         try home.file("Pictures/Photos Library.photoslibrary/originals/a.heic", bytes: 2_000_000)
         try home.file("Library/Mail/V10/x.emlx", bytes: 1_500_000)
-        let items = ProtectedDataScanner().items(in: ScanContext(home: home.url, projectLocations: []))
+        let items = ProtectedDataScanner(measurer: LocalFolderMeasurer(measuresWithoutAccess: true)).items(in: ScanContext(home: home.url, projectLocations: []))
         let photos = try #require(items.first { $0.title == "Photos library" })
         #expect(photos.isKept)
         #expect(photos.coverage == nil)
@@ -109,7 +109,7 @@ import Testing
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: mail.path)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: closed.path)
         }
-        let items = ProtectedDataScanner().items(in: ScanContext(home: home.url, projectLocations: []))
+        let items = ProtectedDataScanner(measurer: LocalFolderMeasurer(measuresWithoutAccess: true)).items(in: ScanContext(home: home.url, projectLocations: []))
         let mailItem = try #require(items.first { $0.title == "Mail" })
         #expect(mailItem.coverage == .unreadable)
         #expect(mailItem.size == 0)
@@ -154,5 +154,30 @@ import Testing
         let settings = try JSONDecoder().decode(AppSettings.self, from: data)
         #expect(settings.removedProjectLocations.isEmpty)
         #expect(settings.lastProjectDiscovery == nil)
+    }
+}
+
+/// How the helper's answer travels: one JSON line, then `end`.
+@Suite struct MeasureReportTests {
+    @Test func aFinishedReportIsReadBackAndAHalfWrittenOneIsNot() {
+        let sizes = [FolderSize(path: "/h/Library/Mail", bytes: 42, unreadableFolders: 0, closed: false)]
+        let text = MeasureReport.text(sizes)
+        #expect(MeasureReport.sizes(from: text) == sizes)
+        #expect(MeasureReport.sizes(from: String(text.dropLast(4))) == nil)
+        #expect(MeasureReport.sizes(from: "") == nil)
+    }
+
+    @Test func withoutFullDiskAccessNothingPrivateIsOpened() throws {
+        try #require(!FullDiskAccess.isGranted, "this test needs a process without Full Disk Access")
+        let home = try TestHome()
+        try home.file("Library/Mail/a", bytes: 1_000)
+        let sizes = LocalFolderMeasurer().measure([home.path("Library/Mail")])
+        #expect(sizes.map(\.closed) == [true])
+    }
+
+    @Test func aHelperThatIsntThereFallsBack() {
+        let measurer = HelperFolderMeasurer(helper: URL(fileURLWithPath: "/nowhere/Vibe Clean Measure.app"), fallback: LocalFolderMeasurer(measuresWithoutAccess: true))
+        let sizes = measurer.measure([URL(fileURLWithPath: "/nowhere/else")])
+        #expect(sizes.count == 1)
     }
 }

@@ -535,6 +535,23 @@ final class AppModel {
 
     // MARK: Misc
 
+    /// The read-only helper you give Full Disk Access, when the app has one.
+    var measureHelper: URL? { dependencies.measureHelper }
+
+    /// Shows Vibe Clean Measure in Finder and opens Full Disk Access, where it's added with + or by dragging it.
+    /// Without the helper, opens Storage, which also measures what's private.
+    func openPrivateFolderAccess() {
+        let pane = measureHelper == nil
+            ? "x-apple.systempreferences:com.apple.settings.Storage"
+            : "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+        if let helper = measureHelper {
+            NSWorkspace.shared.activateFileViewerSelecting([helper])
+        }
+        if let url = URL(string: pane) {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     func reveal(_ item: CleanupItem) {
         guard let url = item.revealURL else { return }
         NSWorkspace.shared.activateFileViewerSelecting([url])

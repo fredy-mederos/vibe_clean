@@ -70,6 +70,7 @@ struct CategoryCard: View {
                     OrderBar(category: category)
                 }
                 InactiveRow(category: category)
+                PrivateFoldersRow(category: category)
                 VStack(spacing: 0) {
                     // Worktrees of more than one repository are listed by repository, to clean one project's at once.
                     if let groups = category.worktreeGroups(order: model.order(of: category)), groups.count > 1 {
@@ -87,6 +88,32 @@ struct CategoryCard: View {
         }
         .card(fill: isHovering && !isExpanded ? Palette.cardHover : Palette.card)
         .onHover { isHovering = $0 }
+    }
+}
+
+/// Under Photos, Mail and apps' data when macOS kept some of it private: how to let Vibe Clean Measure read it.
+struct PrivateFoldersRow: View {
+    @Environment(AppModel.self) private var model
+    let category: CleanupCategory
+
+    var body: some View {
+        if category.items.contains(where: { $0.coverage != nil }) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: "lock.shield")
+                    .foregroundStyle(Palette.secondaryText)
+                Text(model.measureHelper == nil
+                    ? "macOS keeps part of this private. System Settings → General → Storage shows what it takes."
+                    : "macOS keeps part of this private. Give Vibe Clean Measure Full Disk Access to see it all: it can only read, never change or delete.")
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                Button(model.measureHelper == nil ? "Storage…" : "Allow…") { model.openPrivateFolderAccess() }
+                    .controlSize(.small)
+            }
+            .font(.caption)
+            .padding(.horizontal, 12)
+            .padding(.top, 6)
+            .padding(.leading, 34)
+        }
     }
 }
 

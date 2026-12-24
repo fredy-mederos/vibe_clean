@@ -15,9 +15,18 @@ and caches.
 
 To make the numbers add up to what Finder shows, it lists what it can't clean too, kept and dimmed: game engines
 (an Unreal Engine install is tens of gigabytes in `/Users/Shared`), the Claude app's data, recent AI conversations,
-the Android SDK parts in use, macOS and what it downloaded, and your apps. The whole disk card at the end of the list
-splits the used space into what Vibe Clean can clean, what it only lists, macOS and apps, and everything else
-(your own files, Photos, Mail and folders macOS doesn't let apps read), with a button to System Settings → Storage.
+the Android SDK parts in use, your projects' own files (one line per folder, without what other categories list),
+your Photos library, Mail, Messages, the apps' own data and the Trash, macOS and what it downloaded, and your apps.
+The whole disk card at the end of the list splits the used space into what Vibe Clean can clean, what it only lists,
+macOS and apps, your projects' files, Photos and the apps' data, and everything else (what no line names), with a
+button to System Settings → Storage. Every scan also looks for projects made since, so a new repository shows up with
+its worktrees and build folders.
+
+Photos, Mail and other apps' data are private on macOS. Vibe Clean measures them with **Vibe Clean Measure**, a
+helper inside the app that you give Full Disk Access (the Allow… button under that category). The helper is
+sandboxed to read the whole disk and write nowhere, so the permission can't change or delete anything; Vibe Clean
+itself never gets it. launchd starts the helper, so macOS checks the helper's permission rather than Vibe Clean's.
+Without it, those lines say they can't be measured instead of guessing.
 
 Cleaning is always manual: nothing is deleted until you select it and confirm.
 
@@ -285,7 +294,11 @@ The package is split in layers, and dependencies only point inward:
 - `Sources/KeepMyMacClean`: SwiftUI `MenuBarExtra` app (the code keeps the app's first name), with its version info
   and update checks (`UpdateCheck.swift` is the same file in Vibe GitTree and Vibe Notepad). It works with the
   ports in `AppDependencies`; only `Composition/LiveDependencies.swift` names the adapters.
-- `Sources/kmmc`: read-only CLI, its own composition root.
+- `Sources/kmmc`: read-only CLI, its own composition root. `KMMC_MEASURE_HELPER=<Vibe Clean Measure.app>` measures
+  the private folders with the helper, as the app does.
+- `Sources/VibeCleanMeasure`: the read-only helper given Full Disk Access (`Resources/Measure.entitlements`,
+  `Resources/MeasureInfo.plist`), built into `Contents/Helpers` and signed on its own with the Developer ID by
+  `scripts/build-app.sh`.
 - `Tests/CleanerTests`: Swift Testing suite.
 - `Tests/KeepMyMacCleanTests`: the update check's version comparison and GitHub parsing.
 
@@ -302,7 +315,8 @@ randomness or disk in the domain and application, the code's shape against a bas
 5. ✅ Weekly summary of what changed, with a shortcut to the biggest grower
 6. ✅ Project one-liners: stack, description and git activity, condensed on-device when long or not in English
 7. Explaining unknown big folders (curated list + optional cloud model)
-8. Treemap explorer, Full Disk Access view of hidden space (Trash, Photos, device backups)
+8. Treemap explorer
+9. ✅ Full Disk Access view of hidden space (Photos, Mail, Messages, apps' data, Trash) through a read-only helper
 
 ## License
 

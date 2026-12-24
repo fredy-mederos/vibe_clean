@@ -22,6 +22,10 @@ func locations() -> [URL] {
         .map { URL(fileURLWithPath: $0) }
 }
 
+/// KMMC_MEASURE_HELPER=<path to Vibe Clean Measure.app> measures Photos, Mail and the apps' data with the helper, as
+/// the app does (the installed app's is in Contents/Helpers).
+let engine = Scanners.engine(measureHelper: ProcessInfo.processInfo.environment["KMMC_MEASURE_HELPER"].map { URL(fileURLWithPath: $0) })
+
 switch command {
 case "disk":
     printDisk()
@@ -50,7 +54,7 @@ case "scan":
     var firstSeen: [String: TimeInterval] = [:]
     var lastSnapshot: ScanSnapshot?
     var reportedTenSeconds = false
-    for await snapshot in Scanners.engine.run(context: context) {
+    for await snapshot in engine.run(context: context) {
         let elapsed = Date().timeIntervalSince(start)
         for category in snapshot.categories where firstSeen[category.id] == nil {
             firstSeen[category.id] = elapsed
@@ -209,7 +213,7 @@ case "digest":
             home: home, projectLocations: locations(), largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
             temporaryDirectory: TemporaryFolder.user, sharedFolder: ScanContext.usersShared
         )
-        for await snapshot in Scanners.engine.run(context: context) { categories = snapshot.categories }
+        for await snapshot in engine.run(context: context) { categories = snapshot.categories }
     }
     let now = arguments.contains("--sample") ? history.samples.last?.date ?? Date() : Date()
     guard let facts = Digest.facts(history: history, categories: categories, now: now) else {

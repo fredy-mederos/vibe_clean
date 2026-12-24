@@ -3,14 +3,18 @@ import CleanerDomain
 import Foundation
 
 /// Your Photos library, Mail, Messages, the apps' own data and the Trash: listed so you know what they take, and
-/// never cleaned here. macOS keeps most of them from apps without Full Disk Access; then the item says it couldn't
-/// be measured instead of guessing.
+/// never cleaned here. macOS keeps most of them from apps without Full Disk Access, so the app measures them with
+/// its read-only helper; when that can't read them either, the item says it couldn't be measured instead of guessing.
 public struct ProtectedDataScanner: CleanupScanner {
     public let categoryID = DiskBreakdown.protectedCategoryID
     public let title = "Photos, Mail and apps' data"
     public let symbol = "lock.shield"
 
-    public init() {}
+    let measurer: any FolderMeasuring
+
+    public init(measurer: any FolderMeasuring = LocalFolderMeasurer()) {
+        self.measurer = measurer
+    }
 
     struct Place: Sendable {
         var id: String
@@ -64,17 +68,26 @@ public struct ProtectedDataScanner: CleanupScanner {
                     afterCleaning: "With iCloud Photos on, choose Optimize Mac Storage in Photos' settings to keep smaller copies here."
                 )
             }
-        return (libraries + Self.places).map { place in
-            .one { Self.item(for: place, in: context) }
-        }
+        let places = (libraries + Self.places).map { place in
+            (place: place, folders: place.folders.map(context.path).filter(FileInfo.isDirectory))
+        }.filter { !$0.folders.isEmpty }
+        guard !places.isEmpty else { return [] }
+        let measurer = measurer
+        // One measurement for all of them: the helper is started once.
+        return [ItemProbe {
+            let sizes = measurer.measure(places.flatMap(\.folders))
+            var next = sizes.makeIterator()
+            return places.compactMap { place, folders in
+                let measured = folders.compactMap { _ in next.next() }
+                return Self.item(for: place, folders: folders, sizes: measured)
+            }
+        }]
     }
 
-    static func item(for place: Place, in context: ScanContext) -> CleanupItem? {
-        let folders = place.folders.map(context.path).filter(FileInfo.isDirectory)
-        guard !folders.isEmpty else { return nil }
-        let measured = DirectorySize.measure(folders)
-        let closed = folders.filter { (try? FileManager.default.contentsOfDirectory(atPath: $0.path)) == nil }
-        let coverage: Coverage? = closed.count == folders.count ? .unreadable : (measured.unreadableFolders > 0 ? .partial : nil)
+    static func item(for place: Place, folders: [URL], sizes: [FolderSize]) -> CleanupItem? {
+        guard !sizes.isEmpty else { return nil }
+        let coverage: Coverage? = sizes.allSatisfy(\.closed) ? .unreadable
+            : (sizes.contains { $0.closed || $0.unreadableFolders > 0 } ? .partial : nil)
         let detail = switch coverage {
         case .unreadable: "Can't measure · macOS keeps it private"
         case .partial: "At least this · macOS keeps part of it private"
@@ -84,10 +97,12 @@ public struct ProtectedDataScanner: CleanupScanner {
             id: "protected.\(place.id)",
             title: place.title,
             detail: detail,
-            size: coverage == .unreadable ? 0 : measured.bytes,
+            size: sizes.reduce(0) { $0 + $1.bytes },
             safety: .personal,
             action: .keep,
             reason: place.reason,
+            cost: "What isn't in iCloud or a backup can't be recovered",
+            costLevel: .dataLoss,
             afterCleaning: place.afterCleaning,
             revealURL: folders.first,
             measuredFolders: folders,

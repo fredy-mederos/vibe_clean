@@ -1,7 +1,10 @@
 {
   "name": "Vibe Clean",
   "check": {
-    "mac": { "root": ".", "package": "." }
+    "mac": {
+      "root": ".",
+      "package": "."
+    }
   },
   "mac": {
     "repo": "fredy-mederos/vibe_clean",

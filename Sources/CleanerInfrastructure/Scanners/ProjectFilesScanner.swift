@@ -32,6 +32,8 @@ public struct ProjectFilesScanner: CleanupScanner {
             action: .keep,
             reason: "What this folder holds besides the build folders, worktrees and big files listed in other "
                 + "categories: sources, assets, and renders or exports you keep.",
+            cost: "Your own work: what isn't pushed or backed up elsewhere can't be recovered",
+            costLevel: .dataLoss,
             afterCleaning: "Your own work: move what you don't need to the Trash from Finder, or archive it elsewhere.",
             revealURL: folder,
             lastUsed: FileInfo.modificationDate(folder),

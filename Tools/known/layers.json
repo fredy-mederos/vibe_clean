@@ -77,6 +77,14 @@
       ],
       "imports": null,
       "what": "kmmc: what the app would find, read-only, in the terminal; its own composition root"
+    },
+    {
+      "name": "Measure helper",
+      "folders": [
+        "Sources/VibeCleanMeasure"
+      ],
+      "imports": null,
+      "what": "Vibe Clean Measure: the read-only helper given Full Disk Access; its own composition root"
     }
   ],
   "shape": {

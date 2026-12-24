@@ -4,7 +4,10 @@ import Foundation
 
 /// Every scanner, in the order their categories are shown.
 public enum Scanners {
-    public static let all: [any CleanupScanner] = [
+    public static var all: [any CleanupScanner] { all(measuringPrivateFoldersWith: LocalFolderMeasurer()) }
+
+    /// Every scanner; Photos, Mail and the apps' data are measured by `measurer` (the app's read-only helper).
+    public static func all(measuringPrivateFoldersWith measurer: any FolderMeasuring) -> [any CleanupScanner] { [
         ProjectsScanner(),
         WorktreesScanner(),
         IgnoredFilesScanner(),
@@ -20,13 +23,19 @@ public enum Scanners {
         TempFilesScanner(),
         LargeFilesScanner(),
         ProjectFilesScanner(),
-        ProtectedDataScanner(),
+        ProtectedDataScanner(measurer: measurer),
         SystemScanner(),
-    ]
+    ] }
 
     /// The engine with every scanner, finding projects on the disk.
     public static var engine: ScanEngine {
         ScanEngine(scanners: all, projectFinder: ProjectFinder())
+    }
+
+    /// The engine the app runs: what macOS keeps private is measured by the helper at `measureHelper`, if there.
+    public static func engine(measureHelper: URL?) -> ScanEngine {
+        let measurer: any FolderMeasuring = measureHelper.map { HelperFolderMeasurer(helper: $0) } ?? LocalFolderMeasurer()
+        return ScanEngine(scanners: all(measuringPrivateFoldersWith: measurer), projectFinder: ProjectFinder())
     }
 }
 

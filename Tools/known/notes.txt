@@ -23,3 +23,4 @@ public/
 # What a release build makes (fl-dmg, mac.dmg in .fredylabs.json), and an example name of a throwaway Android emulator.
 dist/VibeClean.dmg
 App_tmp_phone
+Contents/Helpers
