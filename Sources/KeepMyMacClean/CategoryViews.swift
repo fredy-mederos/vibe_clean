@@ -149,11 +149,12 @@ struct OrderBar: View {
     }
 }
 
-/// When something was last used, short and colored by age: green while it may still be in use (two days),
-/// orange once it's a month old.
+/// When something was last used, short and colored by whether it can go: orange while it may still be in use (two
+/// days), green once it's a month old. Kept things are never green: nothing in them is cleaned.
 struct AgeBadge: View {
     let date: Date?
     var kind: DateKind = .used
+    var isKept = false
 
     var body: some View {
         if let date {
@@ -183,10 +184,11 @@ struct AgeBadge: View {
     }
 
     private func color(for date: Date) -> Color {
-        let days = Date().timeIntervalSince(date) / 86_400
-        if days < 2 { return Palette.green }
-        if days < 30 { return Palette.secondaryText }
-        return Palette.orange
+        switch AgeBand(lastUsed: date, now: Date()) {
+        case .recent: Palette.orange
+        case .middling: Palette.secondaryText
+        case .old: isKept ? Palette.secondaryText : Palette.green
+        }
     }
 }
 
@@ -282,7 +284,7 @@ struct WorktreeGroupView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                AgeBadge(date: group.lastUsed)
+                AgeBadge(date: group.lastUsed, isKept: group.items.allSatisfy(\.isKept))
                 SizeColumn(size: group.diskSize)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 9, weight: .bold))
@@ -354,7 +356,10 @@ struct ItemRow: View {
                     .font(.system(size: 12.5))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if let subtitle {
+                if let worktree = item.worktree {
+                    LandingLine(worktree: worktree, offersOnlyBuildFolders: !item.action.paths.isEmpty && !worktree.isLeftover)
+                        .help(item.detail ?? "")
+                } else if let subtitle {
                     Text(subtitle)
                         .font(.caption)
                         .foregroundStyle(Palette.secondaryText)
@@ -367,7 +372,7 @@ struct ItemRow: View {
                 worktreeLine
             }
             Spacer(minLength: 6)
-            AgeBadge(date: item.lastUsed, kind: item.dateKind)
+            AgeBadge(date: item.lastUsed, kind: item.dateKind, isKept: item.isKept)
             VStack(alignment: .trailing, spacing: 3) {
                 SizeColumn(size: item.size, whole: item.footprint, isKept: item.isKept, coverage: item.coverage)
                     .help(item.isUnreadable ? "macOS doesn't let Vibe Clean read it. System Settings → General → Storage shows its size." : "")
@@ -500,6 +505,52 @@ struct ItemRow: View {
     private var subtitle: String? {
         guard let detail = item.detail, !detail.isEmpty else { return nil }
         return detail
+    }
+}
+
+/// On worktree rows: a green check when everything in it is in the main branch, a warning when something isn't, and
+/// the little there is to add.
+struct LandingLine: View {
+    let worktree: WorktreeInfo
+    /// The worktree stays, and only its build folders are cleaned.
+    let offersOnlyBuildFolders: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Label(worktree.landingLabel, systemImage: symbol)
+                .labelStyle(CompactLabelStyle())
+                .fontWeight(.semibold)
+                .foregroundStyle(color)
+                .layoutPriority(1)
+            if let note {
+                Text(note)
+                    .foregroundStyle(Palette.secondaryText)
+                    .truncationMode(.tail)
+            }
+        }
+        .font(.caption)
+        .lineLimit(1)
+    }
+
+    private var note: String? {
+        let parts = [worktree.landingNote, offersOnlyBuildFolders ? "build only" : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var symbol: String {
+        switch worktree.landing {
+        case .landed: "checkmark.circle.fill"
+        case .pending: "exclamationmark.triangle.fill"
+        case .unknown: "questionmark.circle"
+        }
+    }
+
+    private var color: Color {
+        switch worktree.landing {
+        case .landed: Palette.green
+        case .pending: Palette.orange
+        case .unknown: Palette.secondaryText
+        }
     }
 }
 

@@ -203,16 +203,20 @@ A merged worktree is only Safe when nothing else is lost with it either. It's Re
   `git status` from an editor or git app rewrites it, and a Mac you just moved to would otherwise show every
   worktree as used today.
 
+Each worktree's row says at a glance whether its work is in the main branch: a green check ("In main") when every
+commit is there and nothing is uncommitted, an orange warning ("Not in main", with "3 commits" or "2 uncommitted"
+next to it) when something isn't. The full sentence is in the row's tooltip.
+
 Every worktree is listed, with what it takes on disk, and what's offered depends on what removing it would lose:
 
 - **Merged**, as above: the whole worktree.
 - **Not merged, but its commits stay on a branch and nothing is uncommitted**: the whole worktree too, as Review,
   once it wasn't used in the last 2 days and nothing has it open. The row says where the commits stay
-  ("2 commits not in main · kept on feature"); a detached worktree counts when a branch or tag contains its commit.
+  ("its 2 commits stay on feature"); a detached worktree counts when a branch or tag contains its commit.
   Git-ignored files only it has make it Data loss, as above.
 - **Otherwise** (uncommitted changes, commits on no branch, in use): its gitignored build folders, with the same
   checks as a project, and the row shows both sizes ("690 MB of 895 MB") and what keeps the worktree
-  ("2 uncommitted changes, 1 commit not in main"). With no build folders it's listed as kept, so you still see
+  ("Not in main 2 uncommitted · 1 commit · build only"). With no build folders it's listed as kept, so you still see
   the space it takes. Project build folders skips linked worktrees, so nothing is listed twice.
 
 Repositories are found by their `.git` folder too, so worktrees of a repository with no project files at the top
@@ -229,8 +233,9 @@ leftover folders.
 
 ## Lists
 
-Each row shows its size on the right, and when it was last used as a colored tag ("3 days", "2 wk", "5 mo"): green
-while it may still be in use, orange after a month; hover it for the date. Each category's list can be sorted by
+Each row shows its size on the right, and when it was last used as a colored tag ("3 days", "2 wk", "5 mo"): orange
+while it may still be in use (two days), green after a month, when it's safer to clean, and gray in between; kept
+rows never turn green. Hover it for the date. Each category's list can be sorted by
 Oldest, Newest or Largest, remembered per category; projects and worktrees start with the oldest, the rest with the
 largest. Kept rows have a lock instead of a checkbox and don't count in any total.
 

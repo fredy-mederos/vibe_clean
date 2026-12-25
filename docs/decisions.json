@@ -420,6 +420,48 @@
       "tags": [
         "ui"
       ]
+    },
+    {
+      "id": "worktree-in-main-check",
+      "title": "A check or a warning for whether a worktree is in main",
+      "date": "2026-12-25",
+      "status": "adopted",
+      "area": "interface",
+      "summary": "Worktree rows start with a green check (In main) or an orange warning (Not in main, with the commits or uncommitted changes) instead of a sentence. Uncommitted changes count as not in main.",
+      "why": "Fredy had to read \"Merged into main\" or \"3 commits not in main\" on each row to decide.",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "adopted",
+          "note": ""
+        }
+      ],
+      "tags": [
+        "ui"
+      ]
+    },
+    {
+      "id": "age-green-means-old",
+      "title": "Age colors: orange when recent, green when old",
+      "date": "2026-12-25",
+      "status": "adopted",
+      "area": "interface",
+      "summary": "The age tag is orange for two days, gray up to a month and green after, in every category; kept rows never turn green. It was the other way round.",
+      "why": "Fredy: green means it can be deleted, so what was used today can't be green.",
+      "from": [],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-25",
+          "status": "adopted",
+          "note": ""
+        }
+      ],
+      "tags": [
+        "ui"
+      ]
     }
   ]
 }
