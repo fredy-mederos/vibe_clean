@@ -111,7 +111,7 @@ access to Documents, Desktop and Downloads.
 |---|---|---|
 | Safe | The owning tool recreates it. Cost: a slower next build or a re-download. | DerivedData, project build folders, merged git worktrees, Gradle build cache, npm/pnpm caches, unavailable simulators, throwaway simulators and emulators, Remotion bundles and other temp-folder leftovers, browser caches, the current IDE's indexes |
 | Review | Probably not needed, but worth a look. | iOS DeviceSupport, apps and data on a simulator, your own emulators, unmerged worktrees whose commits stay on a branch, folders left in a worktrees folder, old Android Studio versions, Gradle dependencies, CocoaPods specs repo, older SDK platforms, unused Docker images and volumes, Codex and Claude Code conversations older than 30 days |
-| Kept | Shown for the space it takes, never offered. | Simulator runtimes, worktrees with work only they have |
+| Kept | Shown for the space it takes, never offered. | Simulator runtimes, worktrees with work only they have, simulators that are running right now |
 | My files | Your own files. Only ever moved to the Trash, with a suggestion for each. | Installers, archives already extracted, APK/IPA builds, videos, folders of smaller videos that add up (screen recordings), VM disks, ML models, old downloads |
 
 Caches are deleted permanently (moving gigabytes of caches to the Trash frees nothing); your own files
