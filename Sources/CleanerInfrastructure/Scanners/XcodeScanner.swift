@@ -328,12 +328,18 @@ extension XcodeScanner {
     static let throwawayInUseWithin: TimeInterval = 2 * 86_400
 
     /// A throwaway simulator ("<App> tmp …", made by scripts and agents for one task), deleted whole with
-    /// `xcrun simctl delete`. Not while it's running.
+    /// `xcrun simctl delete`. While it's running it's listed as kept, so its size still has a name.
     static func throwawaySimulatorItem(_ device: SimulatorDevice, now: Date = Date()) -> CleanupItem? {
-        guard device.isAvailable, device.state != "Booted", SimulatorDevice.isThrowaway(name: device.name),
+        guard device.isAvailable, SimulatorDevice.isThrowaway(name: device.name),
               let data = device.dataPath
         else { return nil }
         let folder = data.deletingLastPathComponent()
+        if device.isRunning {
+            return runningSimulatorItem(
+                device, id: "xcode.simulator-throwaway:\(device.udid)", title: device.name,
+                kind: "Throwaway simulator", folder: folder
+            )
+        }
         let recent = device.lastUsed.map { now.timeIntervalSince($0) < throwawayInUseWithin } ?? false
         return CleanupItem(
             id: "xcode.simulator-throwaway:\(device.udid)",
@@ -385,11 +391,17 @@ extension XcodeScanner {
     /// The apps installed on a simulator and everything they saved, erased with `xcrun simctl erase`. The simulator
     /// stays. Not offered while it's running, when erasing fails.
     static func simulatorDataItem(_ device: SimulatorDevice, minimumSize: Int64 = simulatorDataMinimumSize) -> CleanupItem? {
-        guard device.isAvailable, device.state != "Booted", !SimulatorDevice.isThrowaway(name: device.name),
+        guard device.isAvailable, !SimulatorDevice.isThrowaway(name: device.name),
               let data = device.dataPath
         else { return nil }
         let size = DirectorySize.reclaimableSize(of: data)
         guard size >= minimumSize else { return nil }
+        if device.isRunning {
+            return runningSimulatorItem(
+                device, id: "xcode.simulator-data:\(device.udid)", title: "\(device.name) simulator data",
+                kind: "Apps and their data", folder: data, size: size
+            )
+        }
         return CleanupItem(
             id: "xcode.simulator-data:\(device.udid)",
             title: "\(device.name) simulator data",
@@ -408,6 +420,26 @@ extension XcodeScanner {
     }
 }
 
+extension XcodeScanner {
+    /// A simulator that's running can't be deleted or erased, but it's listed as kept with its size, so the disk
+    /// breakdown names it instead of counting it in Other data.
+    static func runningSimulatorItem(
+        _ device: SimulatorDevice, id: String, title: String, kind: String, folder: URL, size: Int64? = nil
+    ) -> CleanupItem {
+        CleanupItem(
+            id: id,
+            title: title,
+            detail: "Running now · \(kind) · \(SimulatorDevice.runtimeName(device.runtimeIdentifier))",
+            size: size ?? DirectorySize.reclaimableSize(of: folder),
+            safety: .review,
+            action: .keep,
+            reason: "This simulator is running now, so it can't be cleaned. Shut it down and scan again to clean it.",
+            revealURL: folder,
+            lastUsed: device.lastUsed
+        )
+    }
+}
+
 struct SimulatorDevice: Sendable {
     var udid: String
     var name: String
@@ -418,6 +450,8 @@ struct SimulatorDevice: Sendable {
     /// Its data folder: apps, their containers and settings.
     var dataPath: URL? = nil
     var lastUsed: Date? = nil
+
+    var isRunning: Bool { state == "Booted" }
 
     /// "<App> tmp …": a simulator a script or agent made for one task, and deletes when it's done.
     static func isThrowaway(name: String) -> Bool {

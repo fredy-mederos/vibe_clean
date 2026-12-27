@@ -38,7 +38,9 @@ import Testing
 
         var running = device
         running.state = "Booted"
-        #expect(XcodeScanner.simulatorDataItem(running, minimumSize: 1_000_000) == nil)
+        let runningItem = try #require(XcodeScanner.simulatorDataItem(running, minimumSize: 1_000_000))
+        #expect(runningItem.isKept)
+        #expect(runningItem.detail == "Running now · Apps and their data · iOS 26.5")
         var small = device
         small.dataPath = try home.folder("Library/Developer/CoreSimulator/Devices/EEE/data")
         #expect(XcodeScanner.simulatorDataItem(small, minimumSize: 1_000_000) == nil)
@@ -118,16 +120,24 @@ import Testing
         var recent = device
         recent.lastUsed = now.addingTimeInterval(-3600)
         #expect(XcodeScanner.throwawaySimulatorItem(recent, now: now)?.safety == .review)
-        // Running ones can't be deleted.
+        // Running ones can't be deleted, but they're listed as kept so their size has a name.
         var running = device
         running.state = "Booted"
-        #expect(XcodeScanner.throwawaySimulatorItem(running, now: now) == nil)
+        let runningItem = try #require(XcodeScanner.throwawaySimulatorItem(running, now: now))
+        #expect(runningItem.id == "xcode.simulator-throwaway:T1")
+        #expect(runningItem.isKept)
+        #expect(runningItem.size >= 2_001_000)
+        #expect(runningItem.detail == "Running now · Throwaway simulator · iOS 27.2")
         // Your own simulators are never deleted, only their data erased.
         var own = device
         own.name = "iPhone 17 Pro"
         #expect(XcodeScanner.throwawaySimulatorItem(own, now: now) == nil)
         #expect(XcodeScanner.simulatorDataItem(device, minimumSize: 1_000_000) == nil)
         #expect(XcodeScanner.simulatorDataItem(own, minimumSize: 1_000_000) != nil)
+        var ownRunning = own
+        ownRunning.state = "Booted"
+        #expect(XcodeScanner.simulatorDataItem(ownRunning, minimumSize: 1_000_000)?.isKept == true)
+        #expect(XcodeScanner.simulatorDataItem(ownRunning, minimumSize: 1_000_000_000) == nil)
     }
 
     @Test func recognizesThrowawayNames() {
