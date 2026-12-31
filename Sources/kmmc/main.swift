@@ -40,7 +40,7 @@ case "disk":
 
 case "discover":
     let start = Date()
-    let found = ProjectDiscovery.discoverLocations(home: home)
+    let found = ([home] + disks.external.map(\.root)).flatMap(ProjectDiscovery.discoverLocations)
     print("Project locations (\(String(format: "%.1f", Date().timeIntervalSince(start)))s):")
     for location in found {
         let projects = ProjectDiscovery.projects(inLocations: [location])

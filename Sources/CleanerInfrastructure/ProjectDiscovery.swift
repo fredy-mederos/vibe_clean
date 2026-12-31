@@ -37,7 +37,10 @@ public enum ProjectDiscovery {
     }
 
     public static func isProjectRoot(_ url: URL) -> Bool {
-        let names = FileInfo.childNames(of: url)
+        isProjectRoot(names: FileInfo.childNames(of: url))
+    }
+
+    static func isProjectRoot(names: [String]) -> Bool {
         if names.contains(where: { markerFiles.contains($0) || markerExtensions.contains(($0 as NSString).pathExtension) }) {
             return true
         }
@@ -64,14 +67,15 @@ public enum ProjectDiscovery {
                 index += 1
                 guard visited.insert(dir.path).inserted else { continue }
                 if isToolchain(dir) { continue }
+                let entries = FileInfo.entries(of: dir)
                 // A stray package.json at the top of a disk doesn't make the whole disk a project.
                 let isDisk = dir.deletingLastPathComponent().path == "/Volumes"
-                if depth > 0 || (rootsCanBeProjects && !isDisk), isProjectRoot(dir) {
+                if depth > 0 || (rootsCanBeProjects && !isDisk), isProjectRoot(names: entries.map(\.name)) {
                     projects.append(dir)
                     continue
                 }
                 guard depth < maxDepth else { continue }
-                for child in FileInfo.subdirectories(of: dir) where isSearched(child) {
+                for child in FileInfo.subdirectories(of: dir, in: entries) where isSearched(child) {
                     queue.append((child, depth + 1))
                 }
             }

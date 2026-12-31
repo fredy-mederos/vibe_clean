@@ -152,15 +152,40 @@ enum FileInfo {
 
     /// Child folders (not files, not symlinks), including hidden ones.
     static func subdirectories(of url: URL) -> [URL] {
-        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey]
-        guard let children = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: keys) else {
-            return []
+        subdirectories(of: url, in: entries(of: url))
+    }
+
+    /// The folders among `entries`, already read from `url`.
+    static func subdirectories(of url: URL, in entries: [Entry]) -> [URL] {
+        entries.filter(\.isDirectory).map(\.name).sorted().map { url.appendingPathComponent($0, isDirectory: true) }
+    }
+
+    /// Something in a folder, and whether it's a folder itself (a link to one isn't).
+    struct Entry {
+        var name: String
+        var isDirectory: Bool
+    }
+
+    /// What a folder holds, read once and without asking about each file: folders of thousands of pictures on an
+    /// external disk are too slow otherwise.
+    static func entries(of url: URL) -> [Entry] {
+        guard let directory = opendir(url.path) else { return [] }
+        defer { closedir(directory) }
+        var entries: [Entry] = []
+        while let next = readdir(directory) {
+            let name = withUnsafePointer(to: next.pointee.d_name) { pointer in
+                pointer.withMemoryRebound(to: CChar.self, capacity: Int(next.pointee.d_namlen) + 1) { String(cString: $0) }
+            }
+            guard name != ".", name != ".." else { continue }
+            var isDirectory = next.pointee.d_type == DT_DIR
+            // Some file systems don't say what an entry is.
+            if next.pointee.d_type == DT_UNKNOWN {
+                var info = stat()
+                isDirectory = lstat(url.path + "/" + name, &info) == 0 && info.st_mode & S_IFMT == S_IFDIR
+            }
+            entries.append(Entry(name: name, isDirectory: isDirectory))
         }
-        return children.filter { child in
-            guard let values = try? child.resourceValues(forKeys: Set(keys)) else { return false }
-            return values.isDirectory == true && values.isSymbolicLink != true
-        }
-        .sorted { $0.lastPathComponent < $1.lastPathComponent }
+        return entries
     }
 
     static func childNames(of url: URL) -> [String] {
