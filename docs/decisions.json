@@ -462,6 +462,30 @@
       "tags": [
         "ui"
       ]
+    },
+    {
+      "id": "external-disks",
+      "title": "External disks cleaned with the Mac's rules, a ring for each",
+      "date": "2026-12-31",
+      "status": "adopted",
+      "area": "scope",
+      "summary": "Every connected external disk is scanned and cleaned with the same rules as the Mac, with its own ring, filter and breakdown card, and can be turned off in Settings. Disk images, network folders and Time Machine disks aren't shown. The menu bar, trend, alerts, history and weekly summary stay about the Mac's own disk.",
+      "why": "Fredy moved the projects to an external disk and wants to see and clean both. Only disks macOS reports as external count, since a mounted DMG looks like any other volume. A whole disk is scanned as a disk, never kept as a project folder. Looking for projects skips photo libraries and reads each folder once, because a library backup made it take over a minute.",
+      "from": [
+        "whole-disk-card"
+      ],
+      "links": [],
+      "history": [
+        {
+          "date": "2026-12-31",
+          "status": "adopted",
+          "note": ""
+        }
+      ],
+      "tags": [
+        "ui",
+        "safety"
+      ]
     }
   ]
 }

@@ -79,12 +79,25 @@ import SwiftUI
 /// Debug builds: pictures of the menu bar window without the menu bar, for checks and screenshots.
 /// `-SnapshotAtLaunch <file.png>` writes it right at launch (the last scan, dimmed), `-SnapshotDuringScan <file.png>`
 /// 20 seconds into the scan, `-SnapshotAfterScan <file.png>` once it's done; `-SnapshotFullList YES` shows the
-/// whole list; `-SnapshotAppearance dark|light` picks the look, `-QuitAfterSnapshot YES` quits after.
+/// whole list; `-SnapshotEachDisk YES` adds one with each disk picked (`<file>-1.png`...) and Settings
+/// (`<file>-settings.png`); `-SnapshotAppearance dark|light` picks the look, `-QuitAfterSnapshot YES` quits after.
 @MainActor
 enum PopoverSnapshot {
     static func writeIfAsked(_ key: String, model: AppModel) async {
         guard let path = UserDefaults.standard.string(forKey: key) else { return }
-        let hosting = NSHostingView(rootView: PopoverView().environment(model))
+        await write(PopoverView().environment(model), to: path)
+        guard UserDefaults.standard.bool(forKey: "SnapshotEachDisk") else { return }
+        let base = (path as NSString).deletingPathExtension
+        for (index, disk) in model.panel.all.enumerated() {
+            model.panel.toggle(disk)
+            await write(PopoverView().environment(model), to: "\(base)-\(index + 1).png")
+        }
+        model.panel.showAll()
+        await write(SettingsView().environment(model), to: "\(base)-settings.png")
+    }
+
+    private static func write(_ view: some View, to path: String) async {
+        let hosting = NSHostingView(rootView: view)
         let window = NSWindow(contentRect: NSRect(x: -10_000, y: 0, width: 440, height: 600), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         switch UserDefaults.standard.string(forKey: "SnapshotAppearance") {

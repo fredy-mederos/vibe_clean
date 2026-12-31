@@ -8,6 +8,8 @@
 	<string>AppIcon</string>
 	<key>CFBundleExecutable</key>
 	<string>KeepMyMacClean</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Vibe Clean lists what can be cleaned on your external disks. Nothing is removed until you choose it.</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.fredymederos.KeepMyMacClean</string>
 	<key>CFBundleInfoDictionaryVersion</key>
