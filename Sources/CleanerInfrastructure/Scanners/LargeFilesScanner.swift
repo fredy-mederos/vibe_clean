@@ -24,7 +24,7 @@ public struct LargeFilesScanner: CleanupScanner {
         [
             ItemProbe { largeFiles(context) },
             ItemProbe { downloads(context) },
-        ]
+        ] + context.externalDisks.map { disk in ItemProbe { largeFiles(onExternalDisk: disk, context) } }
     }
 
     // MARK: Kinds and suggestions
@@ -68,7 +68,8 @@ public struct LargeFilesScanner: CleanupScanner {
         return FileInfo.isDirectory(base)
     }
 
-    public static func suggestion(for url: URL, kind: FileKind) -> String {
+    /// - Parameter onExternalDisk: moving it to an external drive is no advice for a file that's on one.
+    public static func suggestion(for url: URL, kind: FileKind, onExternalDisk: Bool = false) -> String {
         switch kind {
         case .installer: "Installer. Once the app is installed you don't need it anymore."
         case .application: "App left in a downloads folder. Move it to Applications or remove it."
@@ -77,6 +78,7 @@ public struct LargeFilesScanner: CleanupScanner {
                 ? "Archive that's already extracted next to it, so the archive itself is probably not needed."
                 : "Archive. Remove it if you've already extracted it or no longer need it."
         case .appBuild: "App build. You can build or download it again."
+        case .video where onExternalDisk: "Video. Move it to the Trash if you no longer need it."
         case .video: "Video. Consider moving it to an external drive or cloud storage."
         case .virtualMachine: "Virtual machine disk. Remove it if you no longer use that VM."
         case .model: "Machine learning model. You can download it again when you need it."
@@ -87,7 +89,7 @@ public struct LargeFilesScanner: CleanupScanner {
     static let trashCost = "Recoverable from the Trash until you empty it"
     static let trashAfterCleaning = "Moved to the Trash. The space comes back when you empty the Trash."
 
-    // MARK: Large files anywhere in home
+    // MARK: Large files anywhere in home and on the external disks
 
     /// Folders never searched for large files: system data, build outputs (covered elsewhere) and bundles.
     static let skippedFolderNames: Set<String> = [
@@ -109,9 +111,12 @@ public struct LargeFilesScanner: CleanupScanner {
 
     /// Files of at least `minimumSize` under `roots`, and videos of at least `mediumVideoSize` that are smaller.
     /// Hidden folders, skipped names and bundles aren't entered.
-    /// - Parameter skipFilesDirectlyIn: folders whose top-level files are reported by another probe.
+    /// - Parameters:
+    ///   - skipFilesDirectlyIn: folders whose top-level files are reported by another probe.
+    ///   - skipTopFolders: names not entered right inside a root.
     static func findLargeFiles(
-        in roots: [URL], minimumSize: Int64, mediumVideoSize: Int64 = .max, skipFilesDirectlyIn: Set<String> = []
+        in roots: [URL], minimumSize: Int64, mediumVideoSize: Int64 = .max, skipFilesDirectlyIn: Set<String> = [],
+        skipTopFolders: Set<String> = []
     ) -> Found {
         let paths = roots.map(\.path).filter { FileManager.default.fileExists(atPath: $0) }
         guard !paths.isEmpty else { return Found() }
@@ -133,6 +138,7 @@ public struct LargeFilesScanner: CleanupScanner {
                 guard entry.pointee.fts_level > 0 else { continue }
                 let name = url.lastPathComponent
                 if name.hasPrefix(".") || skippedFolderNames.contains(name)
+                    || (entry.pointee.fts_level == 1 && skipTopFolders.contains(name))
                     || skippedPackageExtensions.contains(url.pathExtension)
                     || skippedPackageExtensions.contains(url.pathExtension.lowercased())
                     // SDKs like Flutter's: their big files belong to the toolchain, not to you.
@@ -168,7 +174,20 @@ public struct LargeFilesScanner: CleanupScanner {
         let found = Self.findLargeFiles(
             in: roots, minimumSize: context.largeFileMinimumSize, mediumVideoSize: mediumVideoSize, skipFilesDirectlyIn: [downloads]
         )
-        return found.videosByFolder.compactMap { videoFolderItem($0.key, videos: $0.value, context: context) }
+        return items(for: found, context: context)
+    }
+
+    /// The same search over a whole external disk, except macOS's own folders on one that starts a Mac.
+    func largeFiles(onExternalDisk disk: URL, _ context: ScanContext) -> [CleanupItem] {
+        let found = Self.findLargeFiles(
+            in: [disk], minimumSize: context.largeFileMinimumSize, mediumVideoSize: mediumVideoSize,
+            skipTopFolders: ExternalDisk.systemFolders
+        )
+        return items(for: found, onExternalDisk: true, context: context)
+    }
+
+    private func items(for found: Found, onExternalDisk: Bool = false, context: ScanContext) -> [CleanupItem] {
+        found.videosByFolder.compactMap { videoFolderItem($0.key, videos: $0.value, onExternalDisk: onExternalDisk, context: context) }
             + found.files.map { file in
                 let kind = FileKind.of(file.url)
                 let opened = FileDates.lastOpened(file.url)
@@ -179,7 +198,7 @@ public struct LargeFilesScanner: CleanupScanner {
                     size: file.size,
                     safety: .personal,
                     action: .moveToTrash([file.url]),
-                    reason: Self.suggestion(for: file.url, kind: kind),
+                    reason: Self.suggestion(for: file.url, kind: kind, onExternalDisk: onExternalDisk),
                     cost: Self.trashCost,
                     afterCleaning: Self.trashAfterCleaning,
                     revealURL: file.url,
@@ -191,7 +210,9 @@ public struct LargeFilesScanner: CleanupScanner {
 
     /// Videos that are each under the large-file size but add up, like a folder of screen recordings. Folders in a
     /// git checkout are left out: their videos are a project's assets.
-    func videoFolderItem(_ folder: URL, videos: [(url: URL, size: Int64)], context: ScanContext) -> CleanupItem? {
+    func videoFolderItem(
+        _ folder: URL, videos: [(url: URL, size: Int64)], onExternalDisk: Bool = false, context: ScanContext
+    ) -> CleanupItem? {
         let size = videos.reduce(0) { $0 + $1.size }
         guard size >= videoFolderSize, GitWorktrees.dotGit(containing: folder, home: context.home) == nil else { return nil }
         let urls = videos.map(\.url).sorted { $0.path < $1.path }
@@ -203,7 +224,8 @@ public struct LargeFilesScanner: CleanupScanner {
             safety: .personal,
             action: .moveToTrash(urls),
             reason: "Videos under \(ByteFormat.short(context.largeFileMinimumSize)) each that add up to "
-                + "\(ByteFormat.short(size)). Consider moving them to an external drive or cloud storage.",
+                + "\(ByteFormat.short(size)). "
+                + (onExternalDisk ? "Move the ones you no longer need to the Trash." : "Consider moving them to an external drive or cloud storage."),
             cost: Self.trashCost,
             afterCleaning: Self.trashAfterCleaning,
             revealURL: folder,

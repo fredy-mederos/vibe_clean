@@ -49,6 +49,8 @@ struct SettingsView: View {
                     .foregroundStyle(Palette.secondaryText)
             }
 
+            DisksSection()
+
             Section("Cleaning") {
                 Picker("Treat projects as inactive after", selection: $model.settings.inactiveAfterMonths) {
                     ForEach([1, 3, 6, 12], id: \.self) { months in

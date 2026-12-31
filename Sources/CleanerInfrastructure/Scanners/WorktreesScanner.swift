@@ -34,14 +34,14 @@ public struct WorktreesScanner: CleanupScanner {
         let folders = context.allProjects() + ProjectDiscovery.repositories(inLocations: context.projectLocations)
         let gitDirs = GitWorktrees.repositories(of: folders, home: context.home)
         let worktrees: [ItemProbe] = gitDirs.flatMap(GitWorktrees.linkedWorktrees(of:))
-            .filter { (try? PathGuard.validate($0.path, home: context.home)) != nil }
+            .filter { (try? PathGuard.validate($0.path, home: context.home, externalDisks: context.externalDisks)) != nil }
             .map { entry in
                 .one {
                     GitWorktrees.inspect(entry).map { item(for: $0, openBy: openFiles?.processes(using: $0.path) ?? []) }
                 }
             }
         let leftovers: [ItemProbe] = GitWorktrees.leftovers(of: gitDirs)
-            .filter { (try? PathGuard.validate($0.path, home: context.home)) != nil }
+            .filter { (try? PathGuard.validate($0.path, home: context.home, externalDisks: context.externalDisks)) != nil }
             .map { leftover in .one { item(for: leftover) } }
         return worktrees + leftovers
     }

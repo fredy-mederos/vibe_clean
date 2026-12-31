@@ -116,11 +116,13 @@ public enum GitWorktrees {
         return found
     }
 
-    /// The `.git` folder or file of the checkout that holds `folder`, looking upwards but not past home.
+    /// The `.git` folder or file of the checkout that holds `folder`, looking upwards but not past home, or for a
+    /// folder outside home, not past the disk it's on.
     static func dotGit(containing folder: URL, home: URL) -> URL? {
         let homePath = home.standardizedFileURL.path
         var dir = folder.standardizedFileURL
-        while dir.path.hasPrefix(homePath + "/") {
+        let isInHome = dir.path.hasPrefix(homePath + "/")
+        while isInHome ? dir.path.hasPrefix(homePath + "/") : !["/", "/Volumes"].contains(dir.path) {
             let candidate = dir.appendingPathComponent(".git")
             if FileInfo.exists(candidate) { return candidate }
             dir = dir.deletingLastPathComponent()
@@ -154,8 +156,14 @@ public enum GitWorktrees {
             let dotGit = resolve(line, relativeTo: admin)
             // A worktree whose folder is gone (git calls it prunable) takes no space.
             guard FileInfo.exists(dotGit) else { return nil }
-            return Entry(path: dotGit.deletingLastPathComponent(), adminDir: admin, gitDir: gitDir)
+            return Entry(path: realPath(ofWorktree: dotGit.deletingLastPathComponent()), adminDir: admin, gitDir: gitDir)
         }
+    }
+
+    /// Git keeps the path a worktree was made with. When a link in it leads to an external disk (your projects folder
+    /// moved there), the worktree is listed where it takes space.
+    private static func realPath(ofWorktree path: URL) -> URL {
+        MountedDisks().realLocation(of: path)
     }
 
     public static func repositoryName(of gitDir: URL) -> String {

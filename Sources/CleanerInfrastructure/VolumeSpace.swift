@@ -1,9 +1,8 @@
-import CleanerApplication
 import CleanerDomain
 import Foundation
 
 /// The free and total space of a volume, the startup disk by default.
-public struct VolumeSpace: DiskSpaceReading {
+public struct VolumeSpace: Sendable {
     public var volume: URL
 
     public init(volume: URL = URL(fileURLWithPath: "/")) {

@@ -25,9 +25,14 @@ public protocol ItemCleaning: Sendable {
     func clean(_ item: CleanupItem) -> CleanupOutcome
 }
 
-/// The free and total space of the startup disk.
-public protocol DiskSpaceReading: Sendable {
-    func read() throws -> DiskSpace
+/// The disks to show and clean, connected right now.
+public protocol DiskListing: Sendable {
+    /// The startup disk first, then the external ones. Empty when macOS doesn't say.
+    func disks() -> [Disk]
+    /// Where a folder really is: `~/Projects` may be a link to an external disk, and what's in it takes space there.
+    func realLocation(of folder: URL) -> URL
+    /// One value each time a disk is connected or disconnected.
+    @MainActor func changes() -> AsyncStream<Void>
 }
 
 /// Which of the apps that must be quit before cleaning are running now.

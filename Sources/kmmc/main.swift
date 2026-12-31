@@ -9,17 +9,25 @@ let home = FileManager.default.homeDirectoryForCurrentUser
 let arguments = Array(CommandLine.arguments.dropFirst())
 let command = arguments.first ?? "scan"
 
+/// The startup disk and the external ones, without those turned off in Settings.
+let disks = MountedDisks().disks().filter { !SettingsStore().load().ignoredDisks.contains($0.id) }
+
 func printDisk() {
-    guard let disk = try? VolumeSpace().read() else { return print("Couldn't read disk space") }
-    print("Free: \(ByteFormat.short(disk.available)) of \(ByteFormat.short(disk.total)) (\(Int(disk.usedFraction * 100))% used)")
+    guard !disks.isEmpty else { return print("Couldn't read disk space") }
+    for disk in disks {
+        let space = disk.space
+        print("\(disk.name): \(ByteFormat.short(space.available)) free of \(ByteFormat.short(space.total)) (\(Int(space.usedFraction * 100))% used)")
+    }
 }
 
 /// The saved locations with what a new walk finds, as the app scans them (the settings file isn't changed).
 func locations() -> [URL] {
     let settings = SettingsStore().load()
-    let found = ProjectDiscovery.discoverLocations(home: home).map(\.path)
-    return ProjectLocations.merge(saved: settings.projectLocations, found: found, removed: settings.removedProjectLocations)
-        .map { URL(fileURLWithPath: $0) }
+    let roots = disks.external.map(\.root)
+    let found = ([home] + roots).flatMap(ProjectDiscovery.discoverLocations).map(\.path)
+    let saved = settings.projectLocations.map { MountedDisks().realLocation(of: URL(fileURLWithPath: $0)).standardizedFileURL.path }
+    let merged = ProjectLocations.merge(saved: saved, found: found, removed: settings.removedProjectLocations, wholeDisks: roots.map(\.path))
+    return disks.reachable(merged.map { URL(fileURLWithPath: $0) })
 }
 
 /// KMMC_MEASURE_HELPER=<path to Vibe Clean Measure.app> measures Photos, Mail and the apps' data with the helper, as
@@ -47,7 +55,8 @@ case "scan":
         largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
         temporaryDirectory: TemporaryFolder.user,
         keepsSimulatorRuntimes: SettingsStore().load().keepSimulatorRuntimes,
-        sharedFolder: ScanContext.usersShared
+        sharedFolder: ScanContext.usersShared,
+        externalDisks: disks.external.map(\.root)
     )
     print("Project locations: \(context.projectLocations.map { PathFormat.abbreviated($0) }.joined(separator: ", "))\n")
     let start = Date()
@@ -96,9 +105,10 @@ case "scan":
         print()
     }
     print("Safe: \(ByteFormat.standard(totals[.safe] ?? 0)) · Review: \(ByteFormat.standard(totals[.review] ?? 0))")
-    if let disk = try? VolumeSpace().read() {
-        let breakdown = DiskBreakdown(disk: disk, categories: lastSnapshot?.categories ?? [])
-        print("\nThe whole disk (\(ByteFormat.standard(disk.total))):")
+    for mounted in disks {
+        let disk = mounted.space
+        let breakdown = DiskBreakdown(disk: disk, categories: disks.categories(lastSnapshot?.categories ?? [], on: mounted.id), hasSystem: mounted.isStartup)
+        print("\n\(mounted.name) (\(ByteFormat.standard(disk.total))):")
         for (part, bytes) in breakdown.parts {
             print("   \(ByteFormat.standard(bytes).padding(toLength: 10, withPad: " ", startingAt: 0)) \(part.label)")
         }
@@ -145,7 +155,7 @@ case "worktrees":
     let checked = Dictionary(grouping: entries, by: \.gitDir).map { gitDir, group in
         (gitDir, group.map { entry in
             let start = Date()
-            let info = (try? PathGuard.validate(entry.path, home: home)) == nil ? nil : GitWorktrees.inspect(entry)
+            let info = (try? PathGuard.validate(entry.path, home: home, externalDisks: disks.external.map(\.root))) == nil ? nil : GitWorktrees.inspect(entry)
             return Checked(entry: entry, info: info, seconds: Date().timeIntervalSince(start))
         }.sorted { ($0.info?.lastActivity ?? .distantFuture) < ($1.info?.lastActivity ?? .distantFuture) })
     }.sorted { a, b in
@@ -158,8 +168,8 @@ case "worktrees":
         print("== \(PathFormat.abbreviated(gitDir)) (\(group.count == 1 ? "1 worktree" : "\(group.count) worktrees")\(lastUsed))")
         for item in group {
             let entry = item.entry
-            guard (try? PathGuard.validate(entry.path, home: home)) != nil else {
-                print("   \(PathFormat.abbreviated(entry.path)): outside your home folder, not offered")
+            guard (try? PathGuard.validate(entry.path, home: home, externalDisks: disks.external.map(\.root))) != nil else {
+                print("   \(PathFormat.abbreviated(entry.path)): outside your home folder and disks, not offered")
                 continue
             }
             guard let info = item.info else {
@@ -213,7 +223,7 @@ case "digest":
             home: home, projectLocations: locations(), largeFileMinimumSize: SettingsStore().load().largeFileThresholdBytes,
             temporaryDirectory: TemporaryFolder.user, sharedFolder: ScanContext.usersShared
         )
-        for await snapshot in engine.run(context: context) { categories = snapshot.categories }
+        for await snapshot in engine.run(context: context) { categories = disks.categories(snapshot.categories, on: Disk.startupID) }
     }
     let now = arguments.contains("--sample") ? history.samples.last?.date ?? Date() : Date()
     guard let facts = Digest.facts(history: history, categories: categories, now: now) else {

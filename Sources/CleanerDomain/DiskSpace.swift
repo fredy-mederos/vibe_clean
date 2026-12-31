@@ -46,8 +46,12 @@ public struct DiskBreakdown: Sendable, Equatable {
     /// The titles of protected items macOS didn't let Vibe Clean measure at all: they are in `everythingElse`.
     public var unreadable: [String]
 
-    public init(disk: DiskSpace, categories: [CleanupCategory]) {
+    /// Whether macOS runs from this disk: an external one has no line for it.
+    public var hasSystem: Bool
+
+    public init(disk: DiskSpace, categories: [CleanupCategory], hasSystem: Bool = true) {
         self.disk = disk
+        self.hasSystem = hasSystem
         var totals: [Part: Int64] = [:]
         var unreadable: [String] = []
         for category in categories {
@@ -87,13 +91,15 @@ public struct DiskBreakdown: Sendable, Equatable {
     }
 
     /// The lines in the order they're shown, each with what it takes. Free space comes last. A line with nothing
-    /// in it is left out, except the first three and free space.
+    /// in it is left out, except the first three (two on an external disk) and free space.
     public var parts: [(part: Part, bytes: Int64)] {
         let all: [(part: Part, bytes: Int64)] = [
             (.cleanable, cleanable), (.shownOnly, shownOnly), (.system, system), (.projectFiles, projectFiles),
             (.protectedData, protectedData), (.otherData, otherData), (.everythingElse, everythingElse), (.free, disk.available),
         ]
-        return all.filter { $0.bytes > 0 || ![.projectFiles, .protectedData, .otherData].contains($0.part) }
+        return all.filter { part, bytes in
+            bytes > 0 || ![.projectFiles, .protectedData, .otherData].contains(part) && (part != .system || hasSystem)
+        }
     }
 
     /// What "Everything else" holds, said in a line: names what couldn't be measured when there is some.
@@ -132,7 +138,7 @@ public struct DiskBreakdown: Sendable, Equatable {
             case .system: "macOS itself, what it downloaded (Apple Intelligence models, voices) and the apps."
             case .projectFiles: "Your projects' sources and assets: what the project folders hold besides the build folders, worktrees and other items listed above."
             case .protectedData: "Your Photos library, Mail, Messages, the apps' own data and the Trash. Never cleaned here."
-            case .otherData: "The rest by folder: your Documents and Downloads, hidden tool folders, what apps keep in your Library, and macOS's logs, caches and temporary files. Never cleaned here."
+            case .otherData: "The rest by folder: your Documents and Downloads, hidden tool folders, what apps keep in your Library, and macOS's logs, caches and temporary files; on an external disk, its folders without projects. Never cleaned here."
             case .everythingElse: "What no line can name: what macOS doesn't let any app read, like Spotlight's index, and space APFS counts differently than the folders do, like data shared between copies. System Settings → General → Storage shows more."
             case .free: "Free space as Finder shows it, with what macOS frees by itself when it needs room."
             }

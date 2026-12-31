@@ -4,7 +4,9 @@ import SwiftUI
 /// The whole disk in one bar: what Vibe Clean can clean, what it only lists, macOS and apps, everything else and
 /// the free space, so the parts add up to what Finder shows.
 struct DiskBreakdownCard: View {
+    @Environment(AppModel.self) private var model
     let breakdown: DiskBreakdown
+    let disk: Disk
     @Environment(\.openURL) private var openURL
     @State private var hovered: DiskBreakdown.Part?
 
@@ -14,16 +16,16 @@ struct DiskBreakdownCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                SymbolTile(symbol: "internaldrive", tint: .gray)
+                SymbolTile(symbol: disk.symbol, tint: .gray)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("The whole disk")
+                    Text(model.panel.isSeveral ? disk.name : "The whole disk")
                         .font(.system(size: 13, weight: .semibold))
                     Text("Where the \(ByteFormat.short(breakdown.disk.total)) go")
                         .font(.caption)
                         .foregroundStyle(Palette.secondaryText)
                 }
                 Spacer()
-                if let storage = Self.storageSettings {
+                if disk.isStartup, let storage = Self.storageSettings {
                     Button("Storage Settings…") { openURL(storage) }
                         .controlSize(.small)
                         .help("Open System Settings → General → Storage, which also sees the folders Vibe Clean can't read")

@@ -23,6 +23,19 @@ public enum ProjectDiscovery {
         "node_modules", "Pods", "build", "DerivedData", "Carthage", "vendor", "venv",
     ]
 
+    /// Folders Finder shows as one file: a Photos library alone holds thousands of folders and no project.
+    static let packageExtensions: Set<String> = [
+        "app", "photoslibrary", "musiclibrary", "tvlibrary", "xcarchive", "bundle", "framework", "xcframework", "dsym",
+        "logicx", "fcpbundle", "imovielibrary",
+    ]
+
+    /// Whether looking for projects goes into a folder with this name.
+    static func isSearched(_ folder: URL) -> Bool {
+        let name = folder.lastPathComponent
+        return !name.hasPrefix(".") && !skippedFolders.contains(name) && !markerExtensions.contains(folder.pathExtension)
+            && !packageExtensions.contains(folder.pathExtension.lowercased())
+    }
+
     public static func isProjectRoot(_ url: URL) -> Bool {
         let names = FileInfo.childNames(of: url)
         if names.contains(where: { markerFiles.contains($0) || markerExtensions.contains(($0 as NSString).pathExtension) }) {
@@ -51,15 +64,14 @@ public enum ProjectDiscovery {
                 index += 1
                 guard visited.insert(dir.path).inserted else { continue }
                 if isToolchain(dir) { continue }
-                if depth > 0 || rootsCanBeProjects, isProjectRoot(dir) {
+                // A stray package.json at the top of a disk doesn't make the whole disk a project.
+                let isDisk = dir.deletingLastPathComponent().path == "/Volumes"
+                if depth > 0 || (rootsCanBeProjects && !isDisk), isProjectRoot(dir) {
                     projects.append(dir)
                     continue
                 }
                 guard depth < maxDepth else { continue }
-                for child in FileInfo.subdirectories(of: dir) {
-                    let name = child.lastPathComponent
-                    if name.hasPrefix(".") || skippedFolders.contains(name) { continue }
-                    if markerExtensions.contains(child.pathExtension) || child.pathExtension == "app" { continue }
+                for child in FileInfo.subdirectories(of: dir) where isSearched(child) {
                     queue.append((child, depth + 1))
                 }
             }
@@ -110,9 +122,7 @@ public enum ProjectDiscovery {
                 continue
             }
             guard depth < maxDepth else { continue }
-            for child in FileInfo.subdirectories(of: dir) {
-                let name = child.lastPathComponent
-                if name.hasPrefix(".") || skippedFolders.contains(name) || markerExtensions.contains(child.pathExtension) { continue }
+            for child in FileInfo.subdirectories(of: dir) where isSearched(child) {
                 queue.append((child, depth + 1))
             }
         }

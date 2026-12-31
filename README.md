@@ -33,6 +33,13 @@ and launchd starts it, so macOS checks the helper's permission rather than Vibe 
 judges it as Vibe Clean). The permission follows the Developer ID signature, so it stays across updates.
 Without it, those lines say they can't be measured instead of guessing.
 
+External disks get the same treatment while they're connected: each has its own ring next to the Mac's, its projects,
+worktrees, renders and big files are listed and cleaned with the same rules, and it has its own "where the space goes"
+card. Click a ring to see only that disk. Its other folders are listed for their size, and what you move to the Trash
+goes to that disk's own Trash. Disk images, network folders and Time Machine disks aren't shown, and Settings →
+External disks turns any other one off. The menu bar, the trend, the alerts and the weekly summary are about the Mac's
+own disk.
+
 Cleaning is always manual: nothing is deleted until you select it and confirm.
 
 <p align="center">
@@ -102,7 +109,7 @@ hdiutil create -volname "Vibe Clean" -srcfolder dist/dmg -format UDZO dist/VibeC
 ```
 
 On first launch the app walks your home folder for projects and remembers their parent folders
-(`~/Documents/projects`, `~/AndroidStudioProjects`...). Edit them in Settings. macOS asks once for
+(`~/Documents/projects`, `~/AndroidStudioProjects`...); it does the same on external disks. Edit them in Settings. macOS asks once for
 access to Documents, Desktop and Downloads.
 
 ## How items are classified
@@ -145,8 +152,9 @@ data, and other emulators are Review with their data.
 
 Where a tool has its own cleanup command, the app uses it (`xcrun simctl delete unavailable`,
 `xcrun simctl runtime delete`, `xcrun simctl erase`). Every path passes `PathGuard` before deletion: it must be
-at least two levels inside your home folder and never one of the well-known folders. The one exception is what's
-inside your own temp folder (`/var/folders/…/T`, below).
+at least two levels inside your home folder and never one of the well-known folders. The exceptions are what's
+inside your own temp folder (`/var/folders/…/T`, below) and external disks: only those connected at that moment, at
+least two levels in too (a loose file at the top can go to the Trash), and never macOS's own or hidden top folders.
 
 A project folder is only deleted when it passes two checks:
 
@@ -298,7 +306,7 @@ The package is split in layers, and dependencies only point inward:
   randomness, so the times it works with are given to it.
 - `Sources/CleanerApplication`: `ScanEngine`, which runs the scanners it's given (each lists items quickly and
   returns probes; the engine measures probes in parallel and streams results), and the ports the outer layers
-  fill: `CleanupScanner`, `ValueStore`, `ItemCleaning`, `ProjectFinding`, `DiskSpaceReading`, `BlockerChecking`.
+  fill: `CleanupScanner`, `ValueStore`, `ItemCleaning`, `ProjectFinding`, `DiskListing`, `BlockerChecking`.
 - `Sources/CleanerInfrastructure`: the adapters. `Scanners/` has one scanner per category (`Scanners.all`), plus
   git worktrees, project discovery, sizing with APFS clones, the cleaner and the stores in Application Support.
 - `Sources/KeepMyMacClean`: SwiftUI `MenuBarExtra` app (the code keeps the app's first name), with its version info
@@ -310,7 +318,7 @@ The package is split in layers, and dependencies only point inward:
   `Resources/MeasureInfo.plist`), built into `Contents/Helpers` and signed on its own with the Developer ID by
   `scripts/build-app.sh`.
 - `Tests/CleanerTests`: Swift Testing suite.
-- `Tests/KeepMyMacCleanTests`: the update check's version comparison and GitHub parsing.
+- `Tests/KeepMyMacCleanTests`: the update check's version comparison and GitHub parsing, and which disks are shown.
 
 `make test` holds the layers with `fl-check` (`Tools/known/layers.json`): what each layer may import, no clock,
 randomness or disk in the domain and application, the code's shape against a baseline that only shrinks

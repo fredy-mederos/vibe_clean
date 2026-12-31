@@ -18,6 +18,8 @@ public struct ScanContext: Sendable {
     public var keepsSimulatorRuntimes: Bool
     /// The folder every user shares, `/Users/Shared`, where game engines install. Nil skips it, as in tests.
     public var sharedFolder: URL?
+    /// Where the external disks to scan are mounted. Their projects come in `projectLocations`, like your home's.
+    public var externalDisks: [URL]
 
     public init(
         home: URL,
@@ -27,7 +29,8 @@ public struct ScanContext: Sendable {
         largeFileMinimumSize: Int64 = 500_000_000,
         temporaryDirectory: URL? = nil,
         keepsSimulatorRuntimes: Bool = true,
-        sharedFolder: URL? = nil
+        sharedFolder: URL? = nil,
+        externalDisks: [URL] = []
     ) {
         self.home = home
         self.projectLocations = projectLocations
@@ -37,6 +40,7 @@ public struct ScanContext: Sendable {
         self.temporaryDirectory = temporaryDirectory
         self.keepsSimulatorRuntimes = keepsSimulatorRuntimes
         self.sharedFolder = sharedFolder
+        self.externalDisks = externalDisks
     }
 
     /// Where `sharedFolder` is on a Mac.

@@ -54,8 +54,10 @@ struct PopoverView: View {
                     ForEach(categories) { category in
                         CategoryCard(category: category)
                     }
-                    if model.filter == nil, !model.isScanning, let breakdown = model.breakdown {
-                        DiskBreakdownCard(breakdown: breakdown)
+                    if model.filter == nil, !model.isScanning {
+                        ForEach(model.panel.shown) { disk in
+                            DiskBreakdownCard(breakdown: model.panel.breakdown(of: disk, categories: model.categories), disk: disk)
+                        }
                     }
                 }
                 .padding(.horizontal, 10)
@@ -103,6 +105,28 @@ struct HeaderView: View {
     @Environment(\.openSettings) private var openSettings
 
     var body: some View {
+        if model.panel.isSeveral { severalDisks } else { oneDisk }
+    }
+
+    /// A ring for each disk, then the scan's state and the buttons.
+    private var severalDisks: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            DiskRings()
+            HStack(alignment: .center, spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(statusLine)
+                        .font(.caption)
+                        .foregroundStyle(Palette.secondaryText)
+                    TrendLine()
+                }
+                Spacer(minLength: 0)
+                buttons
+                    .offset(x: 6)
+            }
+        }
+    }
+
+    private var oneDisk: some View {
         HStack(alignment: .top, spacing: 14) {
             UsageRing(fraction: model.disk?.usedFraction ?? 0, tint: model.spaceStatus.tint)
                 .frame(width: 56, height: 56)
@@ -158,7 +182,7 @@ struct HeaderView: View {
 
     private var statusLine: String {
         var parts: [String] = []
-        if let disk = model.disk { parts.append("of \(ByteFormat.short(disk.total))") }
+        if !model.panel.isSeveral, let disk = model.disk { parts.append("of \(ByteFormat.short(disk.total))") }
         if model.isScanning {
             if let status = model.scanStatus, model.categories.isEmpty {
                 parts.append(status.lowercased())

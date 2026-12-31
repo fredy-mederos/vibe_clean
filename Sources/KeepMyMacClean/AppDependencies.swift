@@ -9,7 +9,7 @@ struct AppDependencies {
     var settings: any ValueStore<AppSettings>
     var history: any ValueStore<SpaceHistory>
     var lastScan: any ValueStore<SavedScan?>
-    var disk: any DiskSpaceReading
+    var disks: any DiskListing
     var cleaner: any ItemCleaning
     var blockers: any BlockerChecking
     var home: URL

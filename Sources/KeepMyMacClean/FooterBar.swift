@@ -84,6 +84,7 @@ struct FooterBar: View {
         let trashSize = toTrash.reduce(Int64(0)) { $0 + $1.size }
         let worktrees = toDelete.filter(\.action.removesWorktree)
         let reviewCount = selected.filter { $0.safety == .review }.count
+        let sizes = model.panel.sizes(of: selected)
         let dataLoss = selected.filter { $0.costLevel == .dataLoss }
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -95,6 +96,11 @@ struct FooterBar: View {
                     Text(headline(deleteCount: toDelete.count, deleteSize: deleteSize, trashCount: toTrash.count, trashSize: trashSize))
                         .font(.system(size: 13, weight: .semibold))
                         .fixedSize(horizontal: false, vertical: true)
+                    if sizes.count > 1 {
+                        Text(sizes.map { "\(ByteFormat.standard($0.bytes)) on \($0.disk.name)" }.joined(separator: " · "))
+                            .font(.caption.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if toDelete.count > worktrees.count {
                         Text("Deleted permanently, not moved to the Trash. Build tools recreate them when needed.")
                             .font(.caption)

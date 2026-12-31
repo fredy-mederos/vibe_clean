@@ -16,7 +16,7 @@ public struct EnginesScanner: CleanupScanner {
     static let godot = Blocker(name: "Godot", bundleIDs: ["org.godotengine.godot"])
 
     public func probes(in context: ScanContext) -> [ItemProbe] {
-        let projects = EngineProjects.find(in: EngineProjects.searchRoots(context.projectLocations, home: context.home))
+        let projects = EngineProjects.find(in: EngineProjects.searchRoots(context.projectLocations, home: context.home, externalDisks: context.externalDisks))
         var probes: [ItemProbe] = []
         if let shared = context.sharedFolder {
             for install in FileInfo.subdirectories(of: shared.appendingPathComponent("Epic Games"))
@@ -184,7 +184,7 @@ struct EngineProjects: Sendable {
             guard depth < maxDepth else { continue }
             for child in FileInfo.subdirectories(of: folder) {
                 let name = child.lastPathComponent
-                if name.hasPrefix(".") || skippedFolders.contains(name) || child.pathExtension == "app" { continue }
+                if name.hasPrefix(".") || skippedFolders.contains(name) || ProjectDiscovery.packageExtensions.contains(child.pathExtension.lowercased()) { continue }
                 queue.append((child, depth + 1))
             }
         }
@@ -192,14 +192,15 @@ struct EngineProjects: Sendable {
     }
 
     /// The project locations and the folders they're in: a game project often sits beside them (an Unreal project
-    /// has none of the files that mark a project). Your home folder itself isn't walked.
-    static func searchRoots(_ locations: [URL], home: URL) -> [URL] {
-        let homePath = home.standardizedFileURL.path
+    /// has none of the files that mark a project). Your home folder itself isn't walked, nor a whole
+    /// external disk.
+    static func searchRoots(_ locations: [URL], home: URL, externalDisks: [URL] = []) -> [URL] {
+        let tops = ([home] + externalDisks).map(\.standardizedFileURL.path)
         var roots: [URL] = []
         var seen = Set<String>()
         for url in locations + locations.map({ $0.deletingLastPathComponent() }) {
             let path = url.standardizedFileURL.path
-            guard path != homePath, path.hasPrefix(homePath + "/"), seen.insert(path).inserted else { continue }
+            guard tops.contains(where: { path.hasPrefix($0 + "/") }), !tops.contains(path), seen.insert(path).inserted else { continue }
             roots.append(url.standardizedFileURL)
         }
         return roots

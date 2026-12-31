@@ -352,10 +352,13 @@ struct ItemRow: View {
                     .disabled(!model.canSelect(item))
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.title)
-                    .font(.system(size: 12.5))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                HStack(spacing: 4) {
+                    Text(item.title)
+                        .font(.system(size: 12.5))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    ExternalDiskMark(item: item)
+                }
                 if let worktree = item.worktree {
                     LandingLine(worktree: worktree, offersOnlyBuildFolders: !item.action.paths.isEmpty && !worktree.isLeftover)
                         .help(item.detail ?? "")

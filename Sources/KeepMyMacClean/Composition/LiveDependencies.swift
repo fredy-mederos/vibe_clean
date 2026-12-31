@@ -20,8 +20,11 @@ extension AppDependencies {
             settings: SettingsStore(),
             history: HistoryStore(),
             lastScan: ScanCacheStore(),
-            disk: VolumeSpace(),
-            cleaner: Cleaner(home: home, temporaryDirectory: temporaryDirectory),
+            disks: MountedDisks(),
+            cleaner: Cleaner(
+                home: home, temporaryDirectory: temporaryDirectory,
+                externalDisks: { MountedDisks().disks().external.map(\.root) }
+            ),
             blockers: BlockerCheck(),
             home: home,
             temporaryDirectory: temporaryDirectory,

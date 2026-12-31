@@ -19,7 +19,8 @@ final class AppModel {
         case good, tight, low
     }
 
-    private(set) var disk: DiskSpace?
+    /// The startup disk and the external ones, and which is shown.
+    var panel = DiskPanel()
     private(set) var categories: [CleanupCategory] = []
     private(set) var isScanning = false
     private(set) var pendingMeasurements = 0
@@ -60,6 +61,7 @@ final class AppModel {
         suggestions = SmartSuggestions(cacheFolder: dependencies.supportFolder)
         settings = dependencies.settings.load()
         history = dependencies.history.load()
+        panel.ignored = settings.ignoredDisks
         // The last scan shows right away; its items wait, unselectable, until this launch's scan measures them.
         if let saved = dependencies.lastScan.load() {
             categories = saved.categories
@@ -84,11 +86,14 @@ final class AppModel {
         Task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
-                refreshDisk()
+                if refreshDisk() { await rescan() }
                 if let lastScan, Date().timeIntervalSince(lastScan) > autoRescanInterval, phase == .idle {
                     await rescan()
                 }
             }
+        }
+        Task {
+            for await _ in dependencies.disks.changes() where refreshDisk() { await rescan() }
         }
         if !settings.hasDiscoveredProjects {
             await discoverProjects()
@@ -109,6 +114,9 @@ final class AppModel {
 
     // MARK: Disk space
 
+    /// The startup disk's space: the menu bar, the trend and the alerts are about it.
+    var disk: DiskSpace? { panel.connected.startup?.space }
+
     var menuBarText: String {
         disk.map { ByteFormat.short($0.available) } ?? "–"
     }
@@ -116,25 +124,42 @@ final class AppModel {
     var isLowOnSpace: Bool { spaceStatus == .low }
 
     var spaceStatus: SpaceStatus {
-        guard let disk else { return .good }
-        let threshold = settings.lowSpaceThresholdBytes
-        if disk.available < threshold { return .low }
-        if disk.available < threshold * 2 { return .tight }
-        return .good
+        guard let startup = panel.connected.startup else { return .good }
+        return DiskPanel.status(of: startup, threshold: settings.lowSpaceThresholdBytes)
     }
 
     var trend: SpaceTrend? { history.trend(now: Date()) }
     var recentSamples: [SpaceSample] { history.recentSamples(now: Date()) }
 
-    func refreshDisk() {
-        guard let latest = try? dependencies.disk.read() else { return }
-        disk = latest
+    /// Reads the disks connected now and their space. Whether an external one came or went since the last time.
+    @discardableResult
+    func refreshDisk() -> Bool {
+        let connected = dependencies.disks.disks()
+        guard let latest = connected.startup?.space else { return false }
+        let changed = panel.update(connected)
+        if changed { dropMissingDisks() }
         if history.record(SpaceSample(date: Date(), available: latest.available, total: latest.total)) {
             saveHistory()
             refreshDigest()
         }
         checkLowSpace(latest)
         checkFillingFast()
+        return changed
+    }
+
+    /// Takes out of the list what was on a disk that's gone or turned off.
+    private func dropMissingDisks() {
+        categories = panel.all.withoutMissingDisks(categories)
+        selection.formIntersection(Set(allItems.map(\.id)))
+    }
+
+    /// Shows and scans an external disk, or stops doing it.
+    func setDisk(_ disk: Disk, isOn: Bool) {
+        settings.ignoredDisks.removeAll { $0 == disk.id }
+        if !isOn { settings.ignoredDisks.append(disk.id) }
+        panel.ignored = settings.ignoredDisks
+        dropMissingDisks()
+        Task { await rescan() }
     }
 
     private func checkLowSpace(_ disk: DiskSpace) {
@@ -175,19 +200,22 @@ final class AppModel {
         settings.projectLocations.map { URL(fileURLWithPath: $0) }
     }
 
-    /// Walks the home folder for projects and remembers where they live.
+    /// Walks the home folder and the external disks for projects and remembers where they live.
     /// Keeps locations you added yourself.
     func discoverProjects() async {
         scanStatus = "Looking for your projects…"
         let home = self.home
         let finder = dependencies.engine.projectFinder
+        let external = panel.all.external.map(\.root)
         let found = await Task.detached(priority: .utility) {
-            finder.suggestedLocations(home: home)
+            ([home] + external).flatMap(finder.suggestedLocations)
         }.value
         settings.projectLocations = ProjectLocations.merge(
-            saved: settings.projectLocations,
+            // Each where it really is: ~/Projects can be a link to an external disk.
+            saved: projectLocations.map { dependencies.disks.realLocation(of: $0).standardizedFileURL.path },
             found: found.map(\.path),
-            removed: settings.removedProjectLocations
+            removed: settings.removedProjectLocations,
+            wholeDisks: panel.connected.external.map(\.root.path)
         )
         settings.hasDiscoveredProjects = true
         settings.lastProjectDiscovery = Date()
@@ -196,6 +224,10 @@ final class AppModel {
 
 
     func addProjectLocation(_ url: URL) {
+        // A whole external disk is scanned as a disk: adding it means turning it on.
+        if let disk = panel.connected.external.first(where: { $0.root.path == url.standardizedFileURL.path }) {
+            return setDisk(disk, isOn: true)
+        }
         settings.removedProjectLocations.removeAll { $0 == url.standardizedFileURL.path }
         settings.projectLocations = ProjectLocations.collapse(settings.projectLocations + [url.standardizedFileURL.path])
         Task { await rescan() }
@@ -212,11 +244,12 @@ final class AppModel {
     private var scanContext: ScanContext {
         ScanContext(
             home: home,
-            projectLocations: projectLocations,
+            projectLocations: panel.all.reachable(projectLocations),
             largeFileMinimumSize: settings.largeFileThresholdBytes,
             temporaryDirectory: dependencies.temporaryDirectory,
             keepsSimulatorRuntimes: settings.keepSimulatorRuntimes,
-            sharedFolder: ScanContext.usersShared
+            sharedFolder: ScanContext.usersShared,
+            externalDisks: panel.all.external.map(\.root)
         )
     }
 
@@ -244,17 +277,17 @@ final class AppModel {
         for await snapshot in dependencies.engine.run(context: scanContext) {
             fresh = snapshot.categories
             let merged = ScanMerge.merge(fresh: fresh, previous: previous, order: dependencies.engine.categoryIDs)
-            categories = merged.categories
+            categories = panel.all.withoutMissingDisks(merged.categories)
             staleIDs = merged.stale
             pendingMeasurements = snapshot.pending
         }
-        categories = fresh
+        categories = panel.all.withoutMissingDisks(fresh)
         staleIDs = []
 
         selection.formIntersection(Set(allItems.map(\.id)))
         lastScan = Date()
         saveScan()
-        history.record(scan: ScanRecord(date: Date(), categories: categories))
+        history.record(scan: ScanRecord(date: Date(), categories: startupCategories))
         saveHistory()
         refreshDisk()
         refreshDigest()
@@ -274,7 +307,7 @@ final class AppModel {
     /// Recomputes the summary from the history. The text is written by the app, not a model: in testing the
     /// on-device model's version was accurate but left out the most useful details (what grew, the pace).
     func refreshDigest() {
-        guard !categories.isEmpty, let facts = Digest.facts(history: history, categories: categories, now: Date()) else {
+        guard !categories.isEmpty, let facts = Digest.facts(history: history, categories: startupCategories, now: Date()) else {
             digestFacts = nil
             digestText = nil
             return
@@ -296,13 +329,14 @@ final class AppModel {
     func focus(onItem id: String) {
         guard let category = categories.first(where: { $0.items.contains { $0.id == id } }) else { return }
         filter = nil
+        panel.showAll()
         expanded.insert(category.id)
         selection.insert(id)
     }
 
     /// Growth of a category over about a week, when it's big enough to mention.
     func growth(ofCategory id: String) -> CategoryGrowth? {
-        guard let category = categories.first(where: { $0.id == id }),
+        guard let category = startupCategories.first(where: { $0.id == id }),
               let growth = history.growth(of: id, currentSize: category.totalSize, now: Date()),
               growth.bytes >= 500_000_000
         else { return nil }
@@ -311,24 +345,18 @@ final class AppModel {
 
     // MARK: Selection
 
+    /// What's on the Mac's own disk. The history and the weekly summary follow it alone: connecting a disk isn't growth.
+    private var startupCategories: [CleanupCategory] { panel.all.categories(categories, on: Disk.startupID) }
+
     var allItems: [CleanupItem] { categories.flatMap(\.items) }
     /// Selected items that can be cleaned now: never kept ones, nor ones from an earlier scan still being measured.
     var selectedItems: [CleanupItem] { allItems.filter { selection.contains($0.id) && canSelect($0) } }
     var selectedSize: Int64 { selectedItems.reduce(0) { $0 + $1.size } }
 
-    /// Where the used space goes, adding up to what Finder shows. Nil until the disk was read.
-    var breakdown: DiskBreakdown? {
-        disk.map { DiskBreakdown(disk: $0, categories: categories) }
-    }
-
-    /// Categories as shown, after applying the filter. Kept items show only without a filter.
+    /// Categories as shown, after applying the filters. Kept items show only without a filter.
     var visibleCategories: [CleanupCategory] {
-        guard let filter else { return settings.categoryOrder.sorted(categories) }
-        return settings.categoryOrder.sorted(categories.compactMap { category in
-            var filtered = category
-            filtered.items = category.items.filter { !$0.isKept && $0.safety == filter }
-            return filtered.items.isEmpty ? nil : filtered
-        })
+        guard let filter else { return settings.categoryOrder.sorted(panel.onShownDisks(categories)) }
+        return settings.categoryOrder.sorted(panel.onShownDisks(categories).keepingItems { !$0.isKept && $0.safety == filter })
     }
 
     /// Kept items are only shown, and items from the last scan wait until they're measured again.
@@ -363,7 +391,7 @@ final class AppModel {
     }
 
     func total(_ safety: Safety) -> Int64 {
-        categories.reduce(0) { $0 + $1.size(of: safety) }
+        panel.onShownDisks(categories).reduce(0) { $0 + $1.size(of: safety) }
     }
 
     func toggleFilter(_ safety: Safety) {
@@ -414,7 +442,7 @@ final class AppModel {
     }
 
     func selectAllSafe() {
-        selection.formUnion(allItems.filter { $0.safety == .safe && canSelect($0) }.map(\.id))
+        selection.formUnion(panel.onShownDisks(categories).flatMap(\.items).filter { $0.safety == .safe && canSelect($0) }.map(\.id))
     }
 
     func toggleExpanded(_ category: CleanupCategory) {

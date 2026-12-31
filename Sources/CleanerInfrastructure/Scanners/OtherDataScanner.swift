@@ -143,9 +143,12 @@ public struct OtherDataScanner: CleanupScanner {
     )
 
     public func probes(in context: ScanContext) -> [ItemProbe] {
-        let places = Self.places(in: context)
-        guard !places.isEmpty else { return [] }
         let measurer = measurer
+        let external = context.externalDisks.map { disk in
+            ItemProbe { ExternalDiskFolders(disk: disk, context: context).items(measurer: measurer, lineMinimum: lineMinimum) }
+        }
+        let places = Self.places(in: context)
+        guard !places.isEmpty else { return external }
         let lineMinimum = lineMinimum
         let home = context.home
         // One measurement for all of them: the helper is started once.
@@ -156,7 +159,7 @@ public struct OtherDataScanner: CleanupScanner {
                 (place: place, sizes: place.folders.compactMap { _ in next.next() })
             }
             return Self.items(for: measured, lineMinimum: lineMinimum, home: home)
-        }]
+        }] + external
     }
 
     static func places(in context: ScanContext) -> [Place] {
