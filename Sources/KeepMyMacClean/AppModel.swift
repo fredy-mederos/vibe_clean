@@ -289,10 +289,12 @@ final class AppModel {
         saveScan()
         history.record(scan: ScanRecord(date: Date(), categories: startupCategories))
         saveHistory()
-        refreshDisk()
+        // A disk that came or went during the scan isn't in it.
+        if refreshDisk() { rescanRequested = true }
         refreshDigest()
         if rescanRequested {
             rescanRequested = false
+            isScanning = false
             await rescan()
         }
     }
