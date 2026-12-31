@@ -83,9 +83,10 @@ public struct HelperFolderMeasurer: FolderMeasuring {
     /// The helper's .app bundle.
     public let helper: URL
     public let fallback: any FolderMeasuring
-    /// Long enough for a big Photos library (50 GB took 20 s); a helper that hangs is stopped and the folders are
-    /// measured here instead.
-    public var timeout: TimeInterval = 180
+    /// Long enough for a big Photos library on an external disk: 650 GB took over three minutes while something else
+    /// read the disk. A helper that hangs is stopped and the folders are measured here instead; one that ends without
+    /// answering isn't waited for.
+    public var timeout: TimeInterval = 20 * 60
 
     public init(helper: URL, fallback: any FolderMeasuring = LocalFolderMeasurer()) {
         self.helper = helper
@@ -124,12 +125,23 @@ public struct HelperFolderMeasurer: FolderMeasuring {
         let domain = "gui/\(getuid())"
         guard let started = try? CommandRunner.run("/bin/launchctl", ["bootstrap", domain, job.path], timeout: 20), started.status == 0 else { return nil }
         defer { _ = try? CommandRunner.run("/bin/launchctl", ["bootout", "\(domain)/\(label)"], timeout: 20) }
+        return Self.answer(in: output, timeout: timeout) {
+            // launchd forgets the job as soon as it ends, well or not.
+            (try? CommandRunner.run("/bin/launchctl", ["print", "\(domain)/\(label)"], timeout: 20))?.status == 0
+        }
+    }
+
+    /// What the helper writes to `output`, waiting for it while it runs.
+    static func answer(in output: URL, timeout: TimeInterval, pause: TimeInterval = 0.5, isRunning: () -> Bool) -> [FolderSize]? {
+        func written() -> [FolderSize]? {
+            (try? String(contentsOf: output, encoding: .utf8)).flatMap(MeasureReport.sizes)
+        }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
-            if let text = try? String(contentsOf: output, encoding: .utf8), let sizes = MeasureReport.sizes(from: text) {
-                return sizes
-            }
-            Thread.sleep(forTimeInterval: 0.3)
+            if let sizes = written() { return sizes }
+            // It may have answered right before ending.
+            guard isRunning() else { return written() }
+            Thread.sleep(forTimeInterval: pause)
         }
         return nil
     }

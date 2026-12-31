@@ -186,6 +186,36 @@ import Testing
         let sizes = measurer.measure([URL(fileURLWithPath: "/nowhere/else")])
         #expect(sizes.count == 1)
     }
+
+    @Test func aBigLibraryHasTimeToBeMeasured() {
+        // 650 GB on an external disk took over three minutes while something else read the disk.
+        #expect(HelperFolderMeasurer(helper: URL(fileURLWithPath: "/nowhere")).timeout >= 15 * 60)
+    }
+
+    @Test func theAnswerIsWaitedForWhileTheHelperRuns() throws {
+        let home = try TestHome()
+        let output = home.path("sizes.txt"), answer = [FolderSize(path: "/a", bytes: 7, unreadableFolders: 0, closed: false)]
+        var asked = 0
+        let sizes = HelperFolderMeasurer.answer(in: output, timeout: 20, pause: 0.01) {
+            asked += 1
+            // It writes its answer and ends between two looks.
+            if asked == 3 { try? Data(MeasureReport.text(answer).utf8).write(to: output) }
+            return asked < 3
+        }
+        #expect(sizes?.map(\.bytes) == [7])
+    }
+
+    @Test func aHelperThatEndsWithoutAnsweringIsNotWaitedFor() throws {
+        let home = try TestHome()
+        let start = Date()
+        #expect(HelperFolderMeasurer.answer(in: home.path("sizes.txt"), timeout: 20, pause: 0.01) { false } == nil)
+        #expect(Date().timeIntervalSince(start) < 5)
+    }
+
+    @Test func aHelperThatHangsIsGivenUpOn() throws {
+        let home = try TestHome()
+        #expect(HelperFolderMeasurer.answer(in: home.path("sizes.txt"), timeout: 0.05, pause: 0.01) { true } == nil)
+    }
 }
 
 /// The helper runs from a copy of its own, outside the app, so macOS judges its permission and not the app's.
