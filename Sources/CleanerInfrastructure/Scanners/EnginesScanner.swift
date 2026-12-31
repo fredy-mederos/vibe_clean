@@ -164,7 +164,8 @@ struct EngineProjects: Sendable {
             let (folder, depth) = queue[index]
             index += 1
             guard visited.insert(folder.standardizedFileURL.path).inserted else { continue }
-            let names = FileInfo.childNames(of: folder)
+            let entries = FileInfo.entries(of: folder)
+            let names = entries.map(\.name)
             for name in names where name.hasSuffix(".uproject") {
                 let json = FileInfo.json(at: folder.appendingPathComponent(name))
                 if let version = json?["EngineAssociation"] as? String, !version.isEmpty {
@@ -176,13 +177,14 @@ struct EngineProjects: Sendable {
                let version = godotVersion(inProjectFile: text) {
                 found.godot.append(Project(name: godotName(inProjectFile: text) ?? folder.lastPathComponent, version: version))
             }
-            if let text = try? String(contentsOf: folder.appendingPathComponent("ProjectSettings/ProjectVersion.txt"), encoding: .utf8),
+            if names.contains("ProjectSettings"),
+               let text = try? String(contentsOf: folder.appendingPathComponent("ProjectSettings/ProjectVersion.txt"), encoding: .utf8),
                let line = text.split(separator: "\n").first(where: { $0.hasPrefix("m_EditorVersion:") }) {
                 let version = line.dropFirst("m_EditorVersion:".count).trimmingCharacters(in: .whitespaces)
                 found.unity.append(Project(name: folder.lastPathComponent, version: version))
             }
             guard depth < maxDepth else { continue }
-            for child in FileInfo.subdirectories(of: folder) {
+            for child in FileInfo.subdirectories(of: folder, in: entries) {
                 let name = child.lastPathComponent
                 if name.hasPrefix(".") || skippedFolders.contains(name) || ProjectDiscovery.packageExtensions.contains(child.pathExtension.lowercased()) { continue }
                 queue.append((child, depth + 1))
